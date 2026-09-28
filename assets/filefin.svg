@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>FileFin</title>
+
+  <!-- the back of the folder -->
+  <path d="M36 86a10 10 0 0 1 10-10h42a8 8 0 0 1 6.4 3.2l9.6 12.8h106a10 10 0 0 1 10 10v58H36z"
+        fill="#26a269" stroke="#241f31" stroke-width="6" stroke-linejoin="round"/>
+
+  <!-- the fin swimming through it -->
+  <path d="M100 150C114 106 146 64 190 40C180 74 178 110 192 150z"
+        fill="#3584e4" stroke="#241f31" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M160 70C152 88 150 110 156 132" fill="none" stroke="#99c1f1" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- the front of the folder, its top edge a wave -->
+  <path d="M30 122q16.33-12 32.67 0t32.67 0t32.67 0t32.67 0t32.67 0t32.67 0V196a10 10 0 0 1-10 10H40a10 10 0 0 1-10-10z"
+        fill="#31c754" stroke="#241f31" stroke-width="6" stroke-linejoin="round"/>
+
+  <!-- the media it holds -->
+  <path d="M112 144l38 22-38 22z" fill="#ffffff" stroke="#241f31" stroke-width="6" stroke-linejoin="round"/>
+</svg>

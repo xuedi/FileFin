@@ -1,9 +1,15 @@
-# FileFin
+<p align="center">
+  <img src="assets/filefin.svg" width="160" alt="FileFin, a fin swimming through a folder of media">
+</p>
 
-[![CI](https://github.com/xuedi/FileFin/actions/workflows/ci.yml/badge.svg)](https://github.com/xuedi/FileFin/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/Version-0.29.0-31c754.svg)](https://github.com/xuedi/FileFin/releases)
-[![License](https://img.shields.io/badge/License-EUPL_v1.2-31c754.svg)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.26+-31c754.svg)](https://go.dev)
+<h1 align="center">FileFin</h1>
+
+<p align="center">
+  <a href="https://github.com/xuedi/FileFin/actions/workflows/ci.yml"><img src="https://github.com/xuedi/FileFin/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/xuedi/FileFin/releases"><img src="https://img.shields.io/badge/Version-0.29.1-31c754.svg" alt="Version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-EUPL_v1.2-31c754.svg" alt="License"></a>
+  <a href="https://go.dev"><img src="https://img.shields.io/badge/Go-1.26+-31c754.svg" alt="Go"></a>
+</p>
 
 A small, self-hosted media server that treats the **filesystem as the single source of truth**.
 
