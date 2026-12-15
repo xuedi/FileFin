@@ -76,6 +76,8 @@ func TestParseRealNames(t *testing.T) {
 		{name: "[HorribleSubs] Sakura Quest - 02 [720p].mkv", title: "Sakura Quest", season: 1, episode: 2, show: true},
 		{name: "(Hi10)_InuYasha_-_001_(DVD_480p)_(a-S)_(163C0F1F).mkv", title: "InuYasha", season: 1, episode: 1, show: true},
 		{name: "[Dekinai] Shouwa Genroku Rakugo Shinjuu - 01 (Director's Cut) [BA79ADED].mkv", title: "Shouwa Genroku Rakugo Shinjuu", season: 1, episode: 1, show: true},
+		{name: "[SubsPlease] Kusuriya no Hitorigoto - 01v2 (1080p) [AF53A9FF].mkv", title: "Kusuriya no Hitorigoto", season: 1, episode: 1, show: true},
+		{name: "[SubsPlease] Kusuriya no Hitorigoto - 24v2 (1080p) [C8EE0E2B].mkv", title: "Kusuriya no Hitorigoto", season: 1, episode: 24, show: true},
 
 		// A film ordinal is not an episode: "Movie - 01" counts films in a series.
 		{name: "(Hi10)_InuYasha_Movie_-_02_The_Castle_Beyond_the_Looking_Glass_(BD_720p)_(Raizel)_(3A78DA41).mkv",
@@ -84,6 +86,7 @@ func TestParseRealNames(t *testing.T) {
 		// A bare trailing number is an episode only where a show is already established.
 		{name: "Beck 04.mkv", isShow: true, title: "Beck", season: 1, episode: 4, show: true},
 		{name: "Beck 04.mkv", title: "Beck 04"},
+		{name: "Beck 04v2.mkv", isShow: true, title: "Beck", season: 1, episode: 4, show: true},
 	}
 	for _, c := range cases {
 		p := ParseName(c.name, c.isShow)

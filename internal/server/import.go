@@ -396,6 +396,15 @@ func (s *Server) importOne(ctx context.Context, pool *sql.DB, row db.Import) {
 	}
 	fileName := mediafmt.FileName(format, year, title, row.Season, row.Episode, row.Part, ext)
 	target := filepath.Join(dir, fileName)
+	// Only a replace may swap a library file. Anything else landing on an existing name is a
+	// naming collision (e.g. episodes whose numbers went unrecognised), and overwriting it -
+	// then vacuuming the source - would silently destroy the earlier file.
+	if !replacing {
+		if _, err := os.Stat(target); err == nil {
+			fail("a library file with this name already exists: " + fileName)
+			return
+		}
+	}
 
 	// The live Progress page reads the in-memory map (updated every chunk), so the DB
 	// mirror only needs to be coarse: throttle it to ~1/s to avoid a write storm that

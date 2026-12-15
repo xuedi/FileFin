@@ -897,3 +897,58 @@ func TestTwoDiscFilmKeepsBothDiscs(t *testing.T) {
 		}
 	}
 }
+
+// TestImportRefusesToOverwriteLibraryFile guards the collision where several sources resolve
+// to one library name (episodes whose numbers went unrecognised): the later import must fail
+// and keep its source, never overwrite the earlier file and then vacuum its own original.
+func TestImportRefusesToOverwriteLibraryFile(t *testing.T) {
+	imp := t.TempDir()
+	if err := os.WriteFile(filepath.Join(imp, "(1982) Blade Runner.mkv"), []byte("first"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, h, admin, catID := importServer(t, imp)
+	ctx := context.Background()
+	pool, _ := s.ensureDB(ctx)
+
+	importFolder(t, h, admin, catID, false)
+	rows, _ := db.ListImports(ctx, pool, db.StatusImport)
+	if len(rows) != 1 {
+		t.Fatalf("staged rows = %d, want 1", len(rows))
+	}
+	s.importOne(ctx, pool, rows[0])
+
+	second := filepath.Join(imp, "second.mkv")
+	if err := os.WriteFile(second, []byte("second"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	row := rows[0]
+	row.SourcePath, row.Filename, row.DeleteAfter = second, "second.mkv", true
+	id, err := db.InsertImport(ctx, pool, row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row.ID = id
+	s.importOne(ctx, pool, row)
+
+	var status, msg string
+	if err := pool.QueryRowContext(ctx, `SELECT status, error FROM imports WHERE id = ?`, id).Scan(&status, &msg); err != nil {
+		t.Fatal(err)
+	}
+	if status != db.StatusError || !strings.Contains(msg, "already exists") {
+		t.Fatalf("colliding import = %q %q, want an error", status, msg)
+	}
+	if _, err := os.Stat(second); err != nil {
+		t.Fatalf("source of the refused import must survive: %v", err)
+	}
+	var path string
+	if err := pool.QueryRowContext(ctx, `SELECT path FROM media_files`).Scan(&path); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "first" {
+		t.Fatalf("library file = %q, want the first import kept", got)
+	}
+	var files int
+	if err := pool.QueryRowContext(ctx, `SELECT COUNT(*) FROM media_files`).Scan(&files); err != nil || files != 1 {
+		t.Fatalf("media_files = %d %v, want 1", files, err)
+	}
+}

@@ -37,12 +37,13 @@ var (
 	reSeasonNo = regexp.MustCompile(`(?i)(?:^|` + sep + `|-)(?:season|series|s)` + sep + `*(\d{1,2})(?:` + bnd + `|$)`)
 	reEpWord   = regexp.MustCompile(`(?i)(?:^|` + bnd + `)(?:episode|ep)` + sep + `*\.?` + sep + `*(\d{1,3})(?:v\d+)?(?:` + bnd + `|$)`)
 	reEpE      = regexp.MustCompile(`(?i)(?:^|` + sep + `|-)e(\d{1,3})(?:v\d+)?(?:-e?\d{1,3})?(?:` + bnd + `|$)`)
-	// reEpDashTag matches the fansub scheme "Title - 01 [CRC]" / "Title_-_001_(DVD_480p)":
-	// a bare number introduced by a dash and followed by a bracketed tag. The bracket is what
-	// makes it unambiguous, so unlike a bare trailing number it needs no show context.
-	reEpDashTag = regexp.MustCompile(`(?:^|` + sep + `)-` + sep + `*(\d{1,3})` + sep + `*[\[(]`)
+	// reEpDashTag matches the fansub scheme "Title - 01 [CRC]" / "Title_-_001_(DVD_480p)" /
+	// "Title - 01v2 (1080p)": a bare number, optionally revised, introduced by a dash and
+	// followed by a bracketed tag. The bracket is what makes it unambiguous, so unlike a bare
+	// trailing number it needs no show context.
+	reEpDashTag = regexp.MustCompile(`(?:^|` + sep + `)-` + sep + `*(\d{1,3})(?:v\d+)?` + sep + `*[\[(]`)
 	// reBareEp is the last resort: a trailing number on a name already known to be a show.
-	reBareEp = regexp.MustCompile(`(?:^|[ _])-?\s*(\d{1,3})\s*$`)
+	reBareEp = regexp.MustCompile(`(?:^|[ _])-?\s*(\d{1,3})(?:v\d+)?\s*$`)
 	// reMovieOrdinal marks "Movie - 01", "Film 2": the number counts films in a series, not
 	// episodes, and must not be read as one.
 	reMovieOrdinal = regexp.MustCompile(`(?i)(?:^|` + bnd + `)(?:movie|film)s?(?:` + bnd + `)*(\d{1,3})(?:` + bnd + `|$)`)

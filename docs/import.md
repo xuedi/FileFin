@@ -297,6 +297,11 @@ The `duplicate` field on the wire (and the `duplicateId` beside it, naming the m
 has no column behind it: both are derived per response from the live library (see **Duplicate
 detection**), for the import-folder scan and for the preCheck page alike.
 
+An ordinary import never overwrites a library file. If the target name is already taken (two
+sources rendering to one name, such as episodes whose numbers went unrecognised), the row fails
+before a byte is copied and its source is left untouched; only a **replace** may swap a file
+that is already there.
+
 `delete_after` makes the source a **vacuum**: when set, the importer deletes the source
 file once the copy and `media` row are committed (best-effort - a failed delete is logged,
 not fatal, because the import already succeeded). It removes the whole footprint, not just
