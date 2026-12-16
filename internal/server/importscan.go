@@ -43,8 +43,14 @@ type importItem struct {
 	// guess; CategoryReason says why, in the same spirit as the confidence tooltip.
 	CategoryID     int64  `json:"categoryId"`
 	CategoryReason string `json:"categoryReason"`
-	paths          []string
-	probes         []db.Import
+	// Episodes is every file's season/episode as recognised, and SeasonStated whether the
+	// names (or their folders) stated the season rather than leaving it implied. Season is
+	// where the files would land: a further season of a library show, or a new show.
+	Episodes     []epKey     `json:"episodes,omitempty"`
+	SeasonStated bool        `json:"seasonStated"`
+	Season       *seasonPlan `json:"season,omitempty"`
+	paths        []string
+	probes       []db.Import
 }
 
 // handleImportFolder previews the import folder: the configured path plus one item per
@@ -67,6 +73,7 @@ func (s *Server) handleImportFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	if pool, err := s.ensureDB(r.Context()); err == nil {
 		s.markDuplicateItems(r.Context(), pool, items)
+		s.markSeasonItems(r.Context(), pool, items)
 	}
 	s.predictCategories(items)
 	out.Items = items
@@ -88,6 +95,13 @@ func (s *Server) handleImportFolderStart(w http.ResponseWriter, r *http.Request)
 			Year       int    `json:"year"`
 			CategoryID int64  `json:"categoryId"`
 			Replace    bool   `json:"replace"`
+			// Season places a show row: a further season of the library show MediaID, or a new
+			// show when it is empty. Absent, the files keep the seasons their names give.
+			Season *struct {
+				MediaID  string `json:"mediaId"`
+				Start    int    `json:"start"`
+				Renumber bool   `json:"renumber"`
+			} `json:"season"`
 		} `json:"items"`
 	}](w, r)
 	if err != nil || len(req.Items) == 0 {
@@ -121,6 +135,11 @@ func (s *Server) handleImportFolderStart(w http.ResponseWriter, r *http.Request)
 	byID := itemsByID(items)
 	predicted := false // the category guess is only derived when a row turns out to need it
 	staged, skipped := 0, 0
+	// Library shows and the episodes waiting rows already claim, read once when the first row
+	// asks to join a show; claimed grows as this batch stages, so two rows of one batch can
+	// never land on the same episode.
+	var shows map[string]*libShow
+	var claimed map[string]map[epKey]bool
 	for _, want := range req.Items {
 		it, ok := byID[want.ID]
 		if !ok {
@@ -149,16 +168,49 @@ func (s *Server) handleImportFolderStart(w http.ResponseWriter, r *http.Request)
 			}
 			categoryID = byID[want.ID].CategoryID
 		}
+		title := strings.TrimSpace(want.Title)
+		if title == "" {
+			title = it.Title
+		}
+		plan := stagePlan{title: title, year: want.Year, replaceID: replaceID}
+		if want.Season != nil && it.IsShow && replaceID == "" {
+			pairs := itemPairs(it)
+			start := max(1, want.Season.Start)
+			if id := want.Season.MediaID; id != "" {
+				if shows == nil {
+					all, _ := s.libraryShows(ctx, pool)
+					shows = showsByID(all)
+					claimed = claimedEpisodes(ctx, pool, nil)
+				}
+				show := shows[id]
+				m, err := db.GetMedia(ctx, pool, id)
+				if show == nil || err != nil {
+					s.logger().For(logging.Import).Info(it.Title+" has no library show to join any more, importing it as a new show",
+						logging.Fields{"entry": it.Entry, "mediaId": id})
+					start = 1 // a new show starts at season 1
+				} else {
+					placed := placeEpisodes(pairs, start, want.Season.Renumber, show.maxSpecial)
+					if n, seasons := clashes(placed, show.have, claimed[id]); n > 0 {
+						s.logger().For(logging.Import).Error("not importing "+it.Title+": "+clashText(n, seasons),
+							logging.Fields{"entry": it.Entry, "mediaId": id, "start": start})
+						skipped++
+						continue
+					}
+					claim(claimed, id, placed)
+					plan = stagePlan{title: m.Title, year: m.Year, addToID: id, placed: placed}
+					categoryID = m.CategoryID
+				}
+			}
+			if plan.placed == nil {
+				plan.placed = placeEpisodes(pairs, start, want.Season.Renumber, 0)
+			}
+		}
 		cat, ok := s.categoryByID(categoryID)
 		if !ok {
 			skipped++
 			continue
 		}
-		title := strings.TrimSpace(want.Title)
-		if title == "" {
-			title = it.Title
-		}
-		n := s.stageItem(ctx, pool, it, cat.ID, title, want.Year, req.DeleteAfter, replaceID)
+		n := s.stageItem(ctx, pool, it, cat.ID, plan, req.DeleteAfter)
 		staged += n
 		// The source name is about to be replaced by the canonical one, so this is the last
 		// moment its markers exist. Learn once per media, not per file, or a long show would
@@ -193,27 +245,57 @@ func itemsByID(items []importItem) map[string]importItem {
 	return out
 }
 
+// stagePlan is how one scanned media is staged: the title and year the admin settled on, a
+// library item it replaces, or a library show it adds a season to - and, for a show, where
+// each file lands (nil keeps the recognised seasons and episodes).
+type stagePlan struct {
+	title     string
+	year      int
+	replaceID string
+	addToID   string
+	placed    []epKey
+}
+
 // stageItem writes one import row per file of a recognised media, already in the import
-// status so the poller picks them up without a second confirmation. The admin's title and
-// year win over what recognition guessed; season and episode stay per file. A non-empty
-// replaceID rides on every row of the item, turning the import into a payload swap of that
-// library item.
-func (s *Server) stageItem(ctx context.Context, pool *sql.DB, it importItem, categoryID int64, title string, year int, deleteAfter bool, replaceID string) int {
+// status so the poller picks them up without a second confirmation. A placed show is staged
+// in episode order, which is the order the poller imports it in.
+func (s *Server) stageItem(ctx context.Context, pool *sql.DB, it importItem, categoryID int64, plan stagePlan, deleteAfter bool) int {
+	order := make([]int, len(it.paths))
+	for i := range order {
+		order[i] = i
+	}
+	at := func(i int) epKey {
+		if plan.placed != nil {
+			return plan.placed[i]
+		}
+		return epKey{it.probes[i].Season, it.probes[i].Episode}
+	}
+	if it.IsShow {
+		sort.SliceStable(order, func(a, b int) bool {
+			ka, kb := at(order[a]), at(order[b])
+			if ka[0] != kb[0] {
+				return ka[0] < kb[0]
+			}
+			return ka[1] < kb[1]
+		})
+	}
 	n := 0
-	for i, path := range it.paths {
+	for _, i := range order {
+		path := it.paths[i]
 		subsJSON := ""
 		if subs := importer.FindSidecarSubtitles(path); len(subs) > 0 {
 			if b, err := json.Marshal(subs); err == nil {
 				subsJSON = string(b)
 			}
 		}
+		pos := at(i)
 		if _, err := db.InsertImport(ctx, pool, db.Import{
 			CategoryID: categoryID, SourcePath: path, Filename: filepath.Base(path),
-			Title: title, Year: year, Season: it.probes[i].Season, Episode: it.probes[i].Episode,
+			Title: plan.title, Year: plan.year, Season: pos[0], Episode: pos[1],
 			Part:      it.probes[i].Part,
 			Subtitles: subsJSON, Poster: importer.FindSidecarPoster(path),
 			Status: db.StatusImport, DeleteAfter: deleteAfter, Origin: db.OriginFolder,
-			Confidence: it.Confidence, ReplaceMediaID: replaceID,
+			Confidence: it.Confidence, ReplaceMediaID: plan.replaceID, AddToMediaID: plan.addToID,
 		}); err != nil {
 			continue
 		}
@@ -385,10 +467,27 @@ func showItem(entry string, folder recognize.Candidate, groups []fileGroup) impo
 	var files []videoFile
 	var parsed []recognize.Parsed
 	for i, g := range groups {
+		// A folder that names its season ("Show 2nd Season", "[Group] Show S2") speaks for
+		// the files inside it that only count episodes; the entry folder does so only when it
+		// holds a single run of episodes.
+		tagged := 0
+		if g.dir != "" {
+			if fp := recognize.ParseFolder(g.dir); fp.SeasonStated {
+				tagged = fp.Season
+			}
+		} else if len(groups) == 1 && folder.Parsed.SeasonStated {
+			tagged = folder.Parsed.Season
+		}
+		if tagged == 0 && len(groups) == 1 && g.dir != "" && folder.Parsed.SeasonStated {
+			tagged = folder.Parsed.Season
+		}
 		for j := range g.parsed {
 			p := g.parsed[j]
-			if len(groups) > 1 && !recognize.HasExplicitSeason(nameOf(g.files[j])) &&
-				!recognize.IsSeasonDir(g.dir) {
+			switch {
+			case p.SeasonStated:
+			case tagged > 0:
+				p.Season, p.SeasonStated = tagged, true
+			case len(groups) > 1:
 				p.Season = i + 1
 				guessedSeasons = true
 			}
@@ -494,8 +593,25 @@ func buildItem(entry string, isShow bool, res recognize.Result, files []videoFil
 		it.probes = append(it.probes, db.Import{Title: it.Title, Year: it.Year,
 			Season: parsed[i].Season, Episode: parsed[i].Episode, Part: parsed[i].Part})
 	}
+	it.SeasonStated = seasonsStated(parsed)
 	it.ID = groupID(entry + "\x00" + it.Title + "\x00" + strconv.Itoa(it.Year))
 	return it
+}
+
+// seasonsStated reports whether every episode of a media names its season, so its season can
+// be trusted over a guess; specials and a media without episodes state nothing.
+func seasonsStated(parsed []recognize.Parsed) bool {
+	stated := false
+	for _, p := range parsed {
+		if p.Season == 0 || p.Episode == 0 {
+			continue
+		}
+		if !p.SeasonStated {
+			return false
+		}
+		stated = true
+	}
+	return stated
 }
 
 // entryTitle reads the entry folder name, then drops any release-group tag its own files

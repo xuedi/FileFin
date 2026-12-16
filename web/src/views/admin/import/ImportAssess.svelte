@@ -1,8 +1,15 @@
 <script>
-  import { getContext } from 'svelte'
-  import { treeMarker } from '../../../lib/app.svelte.js'
+  import { getContext, untrack } from 'svelte'
+  import { treeMarker, joinsShow } from '../../../lib/app.svelte.js'
   import DupCompare from '../../../components/DupCompare.svelte'
+  import SeasonChoice from '../../../components/SeasonChoice.svelte'
   const app = getContext('app')
+
+  // Every staged show asks once where it would land; an edit that re-titles a show gives it a
+  // new key, which asks again for the new title.
+  $effect(() => {
+    for (const g of app.assessGroups) untrack(() => app.loadAssessSeason(g))
+  })
 </script>
 
 <!-- assessment of the staged files (configured folder or uploaded set) -->
@@ -57,7 +64,7 @@
           <td>{#if group.hasPoster}<span class="has-text-success has-text-weight-bold" title="Poster found">&#10003;</span>{/if}</td>
           <td>{#if group.subCount > 0}<span class="has-text-success has-text-weight-bold" title="Subtitle files found">{group.subCount}</span>{/if}</td>
           <td class="has-text-centered">
-            {#if group.duplicate}
+            {#if group.duplicate && !joinsShow(app.assessSeason[group.key] || {})}
               {@const rowId = group.ids[0]}
               <div class="ff-dup">
                 <button
@@ -90,6 +97,13 @@
             {/if}
           </td>
         </tr>
+        {@const season = app.assessSeason[group.key]}
+        {#if season?.seasonPlan && !group.replace}
+          <tr class="ff-season-row">
+            <td></td>
+            <td colspan="7"><SeasonChoice item={season} /></td>
+          </tr>
+        {/if}
       {/each}
       {#if app.assessGroups.length === 0}
         <tr><td colspan="8" class="has-text-grey">No media files found.</td></tr>
@@ -116,6 +130,6 @@
     </p>
   {/if}
   <div>
-    <button class="button is-primary" disabled={app.assessRows.length === 0} onclick={() => app.startImportBatch()}>Start import</button>
+    <button class="button is-primary" disabled={!app.assessReady} onclick={() => app.startImportBatch()}>Start import</button>
   </div>
 {/if}

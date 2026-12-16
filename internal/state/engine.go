@@ -20,7 +20,7 @@ func Refs(files []FileKey) []string {
 	for i, f := range files {
 		switch {
 		case f.Season > 0 && f.Episode > 0:
-			out[i] = fmt.Sprintf("%dx%d", f.Season, f.Episode)
+			out[i] = EpisodeRef(f.Season, f.Episode)
 		case single:
 			out[i] = ""
 		default:
@@ -29,6 +29,9 @@ func Refs(files []FileKey) []string {
 	}
 	return out
 }
+
+// EpisodeRef is the ref of a numbered episode, the form a resume pointer names it by.
+func EpisodeRef(season, episode int) string { return fmt.Sprintf("%dx%d", season, episode) }
 
 // indexOf returns the position of ref in refs, or -1 if absent.
 func indexOf(refs []string, ref string) int {

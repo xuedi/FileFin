@@ -27,6 +27,10 @@ type Parsed struct {
 	Part    int
 	Ext     string
 	IsShow  bool
+	// SeasonStated reports that the season came from the name or its season folder rather
+	// than being implied: an episode-only scheme ("Title - 07") says nothing about the season,
+	// so its 1 is a default the admin may need to change.
+	SeasonStated bool
 }
 
 var (
@@ -35,13 +39,19 @@ var (
 	reEpX      = regexp.MustCompile(`(?i)(?:^|` + bnd + `)(\d{1,2})x(\d{1,3})(?:` + bnd + `|$)`)
 	reSeasonEp = regexp.MustCompile(`(?i)season` + sep + `*(\d{1,2})` + sep + `*episode` + sep + `*(\d{1,3})`)
 	reSeasonNo = regexp.MustCompile(`(?i)(?:^|` + sep + `|-)(?:season|series|s)` + sep + `*(\d{1,2})(?:` + bnd + `|$)`)
-	reEpWord   = regexp.MustCompile(`(?i)(?:^|` + bnd + `)(?:episode|ep)` + sep + `*\.?` + sep + `*(\d{1,3})(?:v\d+)?(?:` + bnd + `|$)`)
-	reEpE      = regexp.MustCompile(`(?i)(?:^|` + sep + `|-)e(\d{1,3})(?:v\d+)?(?:-e?\d{1,3})?(?:` + bnd + `|$)`)
+	// reSeasonOrdinal is the anime way of naming a later season in the title itself: "2nd
+	// Season", "Second Season". Roman numerals ("II") are left alone, too many real titles end
+	// in them.
+	reSeasonOrdinal = regexp.MustCompile(`(?i)(?:^|` + bnd + `)(?:(\d{1,2})(?:st|nd|rd|th)|(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth))` + sep + `*season(?:` + bnd + `|$)`)
+	reEpWord        = regexp.MustCompile(`(?i)(?:^|` + bnd + `)(?:episode|ep)` + sep + `*\.?` + sep + `*(\d{1,3})(?:v\d+)?(?:` + bnd + `|$)`)
+	reEpE           = regexp.MustCompile(`(?i)(?:^|` + sep + `|-)e(\d{1,3})(?:v\d+)?(?:-e?\d{1,3})?(?:` + bnd + `|$)`)
 	// reEpDashTag matches the fansub scheme "Title - 01 [CRC]" / "Title_-_001_(DVD_480p)" /
 	// "Title - 01v2 (1080p)": a bare number, optionally revised, introduced by a dash and
 	// followed by a bracketed tag. The bracket is what makes it unambiguous, so unlike a bare
 	// trailing number it needs no show context.
 	reEpDashTag = regexp.MustCompile(`(?:^|` + sep + `)-` + sep + `*(\d{1,3})(?:v\d+)?` + sep + `*[\[(]`)
+	// reEpAfterTag reads the episode standing right after a season tag: "S2 01", "S2 - 01v2".
+	reEpAfterTag = regexp.MustCompile(`^(?:` + sep + `|-)+(\d{1,3})(?:v\d+)?(?:` + bnd + `|$)`)
 	// reBareEp is the last resort: a trailing number on a name already known to be a show.
 	reBareEp = regexp.MustCompile(`(?:^|[ _])-?\s*(\d{1,3})(?:v\d+)?\s*$`)
 	// reMovieOrdinal marks "Movie - 01", "Film 2": the number counts films in a series, not
@@ -97,9 +107,8 @@ func FromPath(relPath string) Parsed {
 	// A season folder overrides the season only when the name did not state one
 	// explicitly: episode-only schemes imply season 1, which "Season 2/05.mkv"
 	// should correct, but an explicit "S02E05" in the name is authoritative.
-	base := file[:len(file)-len(filepath.Ext(file))]
-	if haveSeasonDir && !HasExplicitSeason(base) {
-		p.Season = seasonDir
+	if haveSeasonDir && !p.SeasonStated {
+		p.Season, p.SeasonStated = seasonDir, true
 	}
 
 	// When the file name carries no usable title (a bare episode number, now
@@ -165,7 +174,7 @@ func parse(base, ext string, isShow bool) Parsed {
 	// the title away to nothing.
 	base = dropHeadTags(base)
 
-	p.Season, p.Episode, p.IsShow = parseSeasonEpisode(base, isShow)
+	p.Season, p.Episode, p.IsShow, p.SeasonStated = parseSeasonEpisode(base, isShow)
 	if m := rePart.FindStringSubmatch(base); m != nil {
 		p.Part, _ = strconv.Atoi(m[1])
 	}
@@ -192,6 +201,7 @@ func cutAt(base string, isShow bool) int {
 	at(reEpX)
 	at(reSeasonEp)
 	at(reSeasonNo)
+	at(reSeasonOrdinal)
 	at(reEpWord)
 	at(reEpE)
 	at(reEpDashTag)
@@ -211,41 +221,88 @@ func cutAt(base string, isShow bool) int {
 
 // parseSeasonEpisode reads a season/episode pair from a raw name, trying unambiguous
 // schemes first and the bare trailing number only for names already known to be a show.
-// An episode-only scheme implies season 1. The third result reports whether any marker
-// matched at all - that is the show/film discriminator.
-func parseSeasonEpisode(base string, isShow bool) (int, int, bool) {
+// An episode-only scheme takes its season from a season tag standing before the episode
+// ("S2 - 01", "2nd Season - 01") and implies season 1 without one. The third result reports
+// whether any marker matched at all - that is the show/film discriminator - and the fourth
+// whether the season was stated rather than implied.
+func parseSeasonEpisode(base string, isShow bool) (season, episode int, show, stated bool) {
 	if m := reEpSE.FindStringSubmatch(base); m != nil {
-		return atoi(m[1]), atoi(m[2]), true
+		return atoi(m[1]), atoi(m[2]), true, true
 	}
 	if m := reEpX.FindStringSubmatch(base); m != nil {
-		return atoi(m[1]), atoi(m[2]), true
+		return atoi(m[1]), atoi(m[2]), true, true
 	}
 	if m := reSeasonEp.FindStringSubmatch(base); m != nil {
-		return atoi(m[1]), atoi(m[2]), true
+		return atoi(m[1]), atoi(m[2]), true, true
 	}
 	// "Movie - 01" counts films in a series; the number is an ordinal, never an episode.
-	movieOrdinal := reMovieOrdinal.MatchString(base)
-	if m := reEpWord.FindStringSubmatch(base); m != nil && !movieOrdinal {
-		return 1, atoi(m[1]), true
+	if reMovieOrdinal.MatchString(base) {
+		if s, ok := seasonTag(base); ok {
+			return s, 0, true, true
+		}
+		return 0, 0, false, false
 	}
-	if m := reEpE.FindStringSubmatch(base); m != nil && !movieOrdinal {
-		return 1, atoi(m[1]), true
+	for _, re := range []*regexp.Regexp{reEpWord, reEpE, reEpDashTag} {
+		if loc := re.FindStringSubmatchIndex(base); loc != nil {
+			return withSeasonTag(base[:loc[0]], atoi(base[loc[2]:loc[3]]))
+		}
 	}
-	if m := reEpDashTag.FindStringSubmatch(base); m != nil && !movieOrdinal {
-		return 1, atoi(m[1]), true
+	// A season with no episode ("Deaths.Game.S01.1080p") still marks a show, and a number
+	// right after the season tag is its episode ("S2 01", "Season 2 - 01").
+	if s, end, ok := seasonTagAt(base); ok {
+		if m := reEpAfterTag.FindStringSubmatch(base[end:]); m != nil {
+			return s, atoi(m[1]), true, true
+		}
+		return s, 0, true, true
 	}
-	// A season with no episode ("Deaths.Game.S01.1080p") still marks a show.
-	if m := reSeasonNo.FindStringSubmatch(base); m != nil {
-		return atoi(m[1]), 0, true
-	}
-	if isShow && !movieOrdinal {
-		if m := reBareEp.FindStringSubmatch(base); m != nil {
-			if e := atoi(m[1]); e > 0 {
-				return 1, e, true
+	if isShow {
+		if loc := reBareEp.FindStringSubmatchIndex(base); loc != nil {
+			if e := atoi(base[loc[2]:loc[3]]); e > 0 {
+				return withSeasonTag(base[:loc[0]], e)
 			}
 		}
 	}
+	return 0, 0, false, false
+}
+
+// withSeasonTag pairs an episode-only number with the season tag standing before it, or
+// with an implied season 1 when there is none.
+func withSeasonTag(head string, episode int) (int, int, bool, bool) {
+	if s, ok := seasonTag(head); ok {
+		return s, episode, true, true
+	}
+	return 1, episode, true, false
+}
+
+// seasonTag finds a season named on its own, without an episode beside it: "S2", "Season 2",
+// "2nd Season", "Second Season".
+func seasonTag(s string) (int, bool) {
+	season, _, ok := seasonTagAt(s)
+	return season, ok
+}
+
+// seasonTagAt is seasonTag that also reports where the tag ends, so the number after it can
+// be read as the episode.
+func seasonTagAt(s string) (season, end int, ok bool) {
+	if loc := reSeasonNo.FindStringSubmatchIndex(s); loc != nil {
+		return atoi(s[loc[2]:loc[3]]), loc[3], true
+	}
+	if loc := reSeasonOrdinal.FindStringSubmatchIndex(s); loc != nil {
+		end = loc[1]
+		for end > loc[0] && !unicode.IsLetter(rune(s[end-1])) {
+			end-- // the match may close on a boundary character the episode needs
+		}
+		if loc[2] >= 0 {
+			return atoi(s[loc[2]:loc[3]]), end, true
+		}
+		return ordinalWords[strings.ToLower(s[loc[4]:loc[5]])], end, true
+	}
 	return 0, 0, false
+}
+
+var ordinalWords = map[string]int{
+	"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5,
+	"sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10,
 }
 
 // HasExplicitSeason reports whether a name states its season itself, in which case neither a
@@ -253,7 +310,7 @@ func parseSeasonEpisode(base string, isShow bool) (int, int, bool) {
 func HasExplicitSeason(name string) bool {
 	base := name[:len(name)-len(filepath.Ext(name))]
 	return reEpSE.MatchString(base) || reEpX.MatchString(base) ||
-		reSeasonEp.MatchString(base) || reSeasonNo.MatchString(base)
+		reSeasonEp.MatchString(base) || reSeasonNo.MatchString(base) || reSeasonOrdinal.MatchString(base)
 }
 
 // IsMovieOrdinal reports whether a name counts films in a series ("InuYasha Movie - 02",

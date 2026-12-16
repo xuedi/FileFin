@@ -157,6 +157,35 @@ export function mergePreview(row, pick) {
   return row.values[pick] ?? row.current
 }
 
+// seasonState spreads a scanned show row's season plan into the fields the page edits. The
+// plan names the library show the row matched by title (mediaId), or a new show when it
+// matched none; add is whether "another season of" starts ticked.
+function seasonState(plan) {
+  if (!plan) return {}
+  return {
+    seasonPlan: plan,
+    seasonMatchId: plan.mediaId || '',
+    seasonMatchLabel: plan.label || '',
+    addSeason: !!plan.add,
+    seasonTarget: plan.mediaId || '',
+    seasonStart: plan.start,
+    seasonRenumber: plan.renumber,
+    renumberTouched: false,
+  }
+}
+
+// joinsShow is whether a row lands as a further season of a library show.
+export function joinsShow(i) {
+  return !!(i.isShow && i.addSeason && i.seasonTarget && !(i.duplicate && i.replace))
+}
+
+// placesSeason is whether the page decides where a show row's files land: as a season of a
+// library show, or as a show new to the library (which starts at season 1). A matched row
+// whose "another season" is unticked imports as before, by the seasons its names give.
+export function placesSeason(i) {
+  return !!(i.isShow && !(i.duplicate && i.replace) && (joinsShow(i) || !i.seasonMatchId))
+}
+
 export function fmtTime(ts) {
   if (!ts) return 'never'
   const d = new Date(ts * 1000)
@@ -409,6 +438,7 @@ export class AppState {
   importFolderPath = $state('')
   importItems = $state([])
   importSkipped = $state([]) // rows taken off the table with X, offered back under the button
+  importShows = $state([]) // library shows a show row can be added to as a further season
   importScanning = $state(false)
   importScanError = $state('')
   // The incoming-vs-library comparison behind a Dup marker. dupKey names the marker whose
@@ -510,7 +540,7 @@ export class AppState {
       if (!g) {
         g = {
           key, title: r.title, year: r.year, category: r.category,
-          ids: [], count: 0, hasPoster: false, subCount: 0, duplicate: '', replace: false,
+          ids: [], count: 0, hasPoster: false, subCount: 0, duplicate: '', replace: false, isShow: false,
         }
         map.set(key, g)
       }
@@ -520,9 +550,68 @@ export class AppState {
       g.subCount += r.subCount || 0
       if (r.duplicate && !g.duplicate) g.duplicate = r.duplicate
       if (r.replaceMediaId) g.replace = true
+      if (r.season > 0 || r.episode > 0) g.isShow = true
     }
     return [...map.values()]
   })
+
+  // Where each staged show lands, keyed like assessGroups: the same choice the import folder
+  // page offers, applied to the staged rows when the import starts. Plex and Jellyfin bring
+  // their own seasons, so only uploads (and folder batches) get it.
+  assessSeason = $state({})
+  assessShowsLoaded = false
+  assessSeasons = $derived(this.importOrigin === 'upload' || this.importOrigin === 'folder')
+  assessReady = $derived(
+    this.assessRows.length > 0 &&
+      this.assessGroups.every((g) => {
+        const st = this.assessSeason[g.key]
+        return !st || g.replace || !placesSeason(st) || !st.seasonPlan?.clash
+      }),
+  )
+
+  // loadAssessSeason asks, once per staged show, which library show it matches and where it
+  // would land; the answer seeds the same fields an import folder row edits.
+  async loadAssessSeason(group) {
+    if (!this.assessSeasons || !group.isShow || this.assessSeason[group.key]) return
+    this.assessSeason[group.key] = { loading: true }
+    try {
+      if (!this.assessShowsLoaded) {
+        this.assessShowsLoaded = true
+        this.importShows = await api('/api/admin/import/shows')
+      }
+      const plan = await api('/api/admin/import/season/plan', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ids: group.ids, mediaId: null }),
+      })
+      this.assessSeason[group.key] = {
+        ...seasonState(plan), isShow: true, ids: group.ids, title: group.title, year: group.year,
+      }
+    } catch {
+      delete this.assessSeason[group.key]
+    }
+  }
+
+  // applyAssessSeasons writes every staged show's placement onto its rows before the import
+  // starts. Re-applying is harmless: a placement maps the rows' lowest season onto the start.
+  async applyAssessSeasons() {
+    for (const g of this.assessGroups) {
+      const st = this.assessSeason[g.key]
+      if (!st?.seasonPlan || g.replace || !placesSeason(st)) continue
+      const updated = await api('/api/admin/imports/season', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          ids: g.ids,
+          mediaId: joinsShow(st) ? st.seasonTarget : '',
+          start: st.seasonStart,
+          renumber: !!st.seasonRenumber,
+        }),
+      })
+      const byId = new Map(updated.map((u) => [u.id, u]))
+      this.assessRows = this.assessRows.map((r) => byId.get(r.id) || r)
+    }
+  }
 
   // How many staged items the library already holds, so the preCheck page can warn once
   // above the button instead of relying on the per-row markers being spotted.
@@ -2438,7 +2527,11 @@ export class AppState {
     this.importScanError = ''
     this.importScanning = true
     try {
-      const r = await api('/api/admin/import/folder')
+      const [r, shows] = await Promise.all([
+        api('/api/admin/import/folder'),
+        api('/api/admin/import/shows').catch(() => []),
+      ])
+      this.importShows = shows || []
       this.importFolderPath = r.folder || ''
       const fallback = this.categories.find((c) => c.name === this.importCategory)?.id ?? this.categories[0]?.id ?? 0
       // Least trustworthy first: those are the rows worth reading before pressing Import.
@@ -2454,6 +2547,7 @@ export class AppState {
           // The markers' guess wins when it earned one; below the evidence threshold the row
           // falls back to the plain default and says nothing about why.
           categoryId: it.categoryId || this.categoryForKind(it.isShow) || fallback,
+          ...seasonState(it.season),
         }))
         .sort((a, b) => (rank[a.confidence] ?? 3) - (rank[b.confidence] ?? 3) || a.order - b.order)
       this.importSkipped = []
@@ -2487,12 +2581,83 @@ export class AppState {
     this.importItems = [...this.importItems, item].sort((a, b) => a.order - b.order)
   }
 
-  // A replacement lands in the folder of the item it replaces, so that item's category
-  // decides where it goes: such a row needs no pick of its own to be ready.
+  // A replacement lands in the folder of the item it replaces, and a further season in the
+  // folder of its show, so that item decides where it goes: such a row needs no pick of its
+  // own to be ready. A placement that clashes with episodes the show holds is never ready.
   importReady = $derived(
     this.importItems.length > 0 &&
-      this.importItems.every((i) => i.categoryId > 0 || (i.duplicate && i.replace)),
+      this.importItems.every(
+        (i) =>
+          (i.categoryId > 0 || (i.duplicate && i.replace) || joinsShow(i)) &&
+          !(placesSeason(i) && i.seasonPlan?.clash),
+      ),
   )
+
+  // setSeasonAdd answers the row's "another season of" question. Replacing the library copy
+  // and adding a season exclude each other, so a yes drops a ticked replace.
+  setSeasonAdd(item, on) {
+    item.addSeason = on
+    if (on) {
+      item.replace = false
+      if (!item.seasonTarget) item.seasonTarget = item.seasonMatchId
+    }
+    this.refreshSeasonPlan(item, { suggest: true })
+  }
+
+  // setSeasonTarget points the row at another library show, or at a new show (''), and asks
+  // for that target's own suggestion.
+  setSeasonTarget(item, mediaId) {
+    item.seasonTarget = mediaId
+    item.addSeason = mediaId !== ''
+    if (item.addSeason) item.replace = false
+    item.renumberTouched = false
+    this.refreshSeasonPlan(item, { suggest: true })
+  }
+
+  setSeasonStart(item, value) {
+    const n = Math.trunc(Number(value))
+    if (!(n >= 1)) return
+    item.seasonStart = n
+    this.refreshSeasonPlan(item)
+  }
+
+  setSeasonRenumber(item, on) {
+    item.seasonRenumber = on
+    item.renumberTouched = true
+    this.refreshSeasonPlan(item)
+  }
+
+  // refreshSeasonPlan asks the server what the row's current choice does - the preview, the
+  // clash check, and with suggest the season and renumber it recommends - so the page never
+  // works the placement out itself. The renumber tick follows the season until the admin
+  // sets it by hand.
+  async refreshSeasonPlan(item, { suggest = false } = {}) {
+    const body = {
+      title: item.title,
+      year: Number(item.year) || 0,
+      episodes: item.episodes || [],
+      ids: item.ids || [],
+      stated: !!item.seasonStated,
+      mediaId: item.addSeason ? item.seasonTarget : '',
+      start: suggest ? 0 : item.seasonStart,
+      renumber: suggest || !item.renumberTouched ? null : item.seasonRenumber,
+    }
+    const seq = (item.seasonSeq = (item.seasonSeq || 0) + 1)
+    try {
+      const plan = await api('/api/admin/import/season/plan', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      if (seq !== item.seasonSeq) return // a later change already asked again
+      item.seasonPlan = plan
+      item.seasonStart = plan.start
+      item.seasonRenumber = plan.renumber
+      item.seasonError = ''
+    } catch (e) {
+      item.seasonError = (await errText(e)) || 'Could not check the season'
+    }
+  }
   importReplacing = $derived(this.importItems.filter((i) => i.duplicate && i.replace).length)
 
   // openDupCompare loads, once, the incoming-vs-library comparison behind a Dup marker and
@@ -2537,6 +2702,13 @@ export class AppState {
       year: Number(i.year) || 0,
       categoryId: i.categoryId,
       replace: !!(i.duplicate && i.replace),
+      ...(placesSeason(i) && {
+        season: {
+          mediaId: joinsShow(i) ? i.seasonTarget : '',
+          start: i.seasonStart,
+          renumber: !!i.seasonRenumber,
+        },
+      }),
     }))
     try {
       const r = await api('/api/admin/import/folder/start', {
@@ -2594,6 +2766,8 @@ export class AppState {
     if (this.importOrigin === 'upload') this.deleteAfter = true
     if (this.importOrigin === 'plex' || this.importOrigin === 'jellyfin') this.deleteAfter = false
     this.assessRows = this.pendingImports
+    this.assessSeason = {}
+    this.assessShowsLoaded = false
     this.assessError = ''
     this.assessLoading = false
     this.importPage = 'assess'
@@ -2684,6 +2858,7 @@ export class AppState {
       return
     }
     try {
+      await this.applyAssessSeasons()
       await api('/api/admin/import/start', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -2730,6 +2905,8 @@ export class AppState {
         }
       }
       const cat = this.categories.find((c) => c.name === this.importCategory)
+      this.assessSeason = {}
+      this.assessShowsLoaded = false
       this.assessRows = await api('/api/admin/import/upload/assess', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

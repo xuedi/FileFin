@@ -63,6 +63,10 @@ Rules the engine enforces:
 - Clearing watched also clears the pointer, so a leftover pointer cannot bounce the item back
   into "continue".
 
+One writer outside the engine moves the pointer: when an import **adds a season** to a show, a
+user who had finished it has the watched flag turned into a pointer at the first new episode, or
+the new season would inherit the flag and read as seen (`import.md`).
+
 The engine is **clock-free**: the writer stamps `updated` (current unix seconds) on every
 change, so the pure `Apply`/`View`/`Refs` functions stay deterministic and testable.
 

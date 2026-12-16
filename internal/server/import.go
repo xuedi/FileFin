@@ -261,6 +261,11 @@ func (s *Server) handleUpdateImport(w http.ResponseWriter, r *http.Request) {
 		}
 		rows[0].ReplaceMediaID = want
 	}
+	// Replacing a library item and adding a season to a show exclude each other.
+	if want != "" && rows[0].AddToMediaID != "" {
+		s.bestEffort(db.UpdateImportSeason(ctx, pool, id, rows[0].Season, rows[0].Episode, rows[0].CategoryID, ""), "drop an added season for a replace")
+		rows[0].AddToMediaID = ""
+	}
 	// The folder of the item being replaced decides where the file lands, so the row
 	// follows its category rather than whatever the dropdown said.
 	if want != "" {
@@ -382,12 +387,24 @@ func (s *Server) importOne(ctx context.Context, pool *sql.DB, row db.Import) {
 	// item decides the placement: its own folder, and its own title/year for the file name,
 	// leaving the row to contribute only the season/episode/part and the extension.
 	rt, replacing := s.resolveReplace(ctx, pool, row)
+	// A further season joins its show the same way: the show's own folder, named with its
+	// title and year, whatever the release called itself.
+	var show db.Media
+	adding := false
+	if !replacing {
+		show, adding = s.resolveAddTo(ctx, pool, row)
+	}
 	title, year := row.Title, row.Year
 	folder := mediafmt.FolderName(format, year, title)
 	dir := filepath.Join(dataDir, row.Category, folder)
-	if replacing {
+	switch {
+	case replacing:
 		title, year = rt.title, rt.year
 		dir = rt.dir
+		folder = filepath.Base(dir)
+	case adding:
+		title, year = show.Title, show.Year
+		dir = show.Path
 		folder = filepath.Base(dir)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -449,12 +466,19 @@ func (s *Server) importOne(ctx context.Context, pool *sql.DB, row db.Import) {
 	// Probe the real container + codecs once: the folder-wide meta.json technical block
 	// (first episode only) and this file's cache format columns both come from it.
 	tech := ffprobe.Probe(ctx, ffprobeBin, target)
+	resumeAt := ""
+	if adding {
+		resumeAt = firstNewEpisode(ctx, pool, row)
+	}
 	meta, err := s.metaMgr.Update(dir, func(cur importer.Meta) importer.Meta {
 		if cur.Title != "" {
 			// A replace changes the payload the folder-wide technical block describes;
 			// every other field belongs to the item and is left exactly as it was.
 			if replacing && !tech.Empty() {
 				cur.Technical = &tech
+			}
+			if adding {
+				cur.State = continueWithNew(cur.State, resumeAt)
 			}
 			return cur // otherwise an earlier episode already wrote this folder's meta
 		}
@@ -493,6 +517,8 @@ func (s *Server) importOne(ctx context.Context, pool *sql.DB, row db.Import) {
 		// The item already exists; retire what the new file supersedes and re-derive its
 		// cache rows from disk, so its id, meta.json and per-user state are never touched.
 		s.finishReplace(ctx, pool, rt, row, target, tech)
+	} else if adding {
+		s.finishAdd(ctx, pool, show, row, target, fileName, ext, tech)
 	} else {
 		id := mediaID(row.Category, folder)
 		if err := db.InsertMedia(ctx, pool, db.Media{
@@ -534,11 +560,40 @@ func (s *Server) importOne(ctx context.Context, pool *sql.DB, row db.Import) {
 		// dir, the whole session folder (video, sidecars, dir) is removed.
 		s.cleanupUploadDir(ctx, pool, row.SourcePath)
 	}
-	if !replacing { // a replace already logged what it did to the library item
+	switch {
+	case replacing: // a replace already logged what it did to the library item
+	case adding:
+		s.logger().For(logging.Import).Info(fmt.Sprintf("added %s to %s", fileName, show.Title),
+			logging.Fields{"mediaId": show.ID, "season": row.Season, "episode": row.Episode, "path": target,
+				"bytes": finalTotal, "deletedSource": row.DeleteAfter})
+	default:
 		s.logger().For(logging.Import).Info(fmt.Sprintf("imported %s into %s", row.Title, row.Category),
 			logging.Fields{"title": row.Title, "category": row.Category, "path": target,
 				"bytes": finalTotal, "deletedSource": row.DeleteAfter})
 	}
+}
+
+// finishAdd folds a further season's file into its show. The show's cache rows are re-derived
+// from its folder, as a rebuild would, so the new episodes take their place in season order
+// rather than trailing the seasons that were there before, and the watch state re-opened for
+// the new season reaches the home rows. Should the folder not read back as that very item, the
+// file is appended instead, which a later rebuild puts in order.
+func (s *Server) finishAdd(ctx context.Context, pool *sql.DB, show db.Media, row db.Import, target, fileName, ext string, tech ffprobe.Technical) {
+	known, _ := db.MediaFiles(ctx, pool, show.ID)
+	if cat, ok := s.categoryByID(show.CategoryID); ok {
+		if sm, ok := readMediaFolder(s.dataDir(), cat, filepath.Base(show.Path)); ok && sm.media.ID == show.ID {
+			keepProbedFormats(sm.files, known, target, tech)
+			s.bestEffort(db.InsertMedia(ctx, pool, sm.media), "refresh a show that gained a season")
+			s.bestEffort(db.ReplaceMediaFiles(ctx, pool, show.ID, sm.files), "refresh the files of a show that gained a season")
+			s.bestEffort(db.ReplaceMediaFacets(ctx, pool, show.ID, sm.actors, sm.genres, sm.tags), "refresh the facets of a show that gained a season")
+			s.bestEffort(db.ReplaceUserStateForMedia(ctx, pool, show.ID, sm.userState), "refresh the watch state of a show that gained a season")
+			return
+		}
+	}
+	s.bestEffort(db.InsertMediaFile(ctx, pool, db.MediaFile{
+		MediaID: show.ID, Idx: len(known), Path: target, Name: fileName, Season: row.Season, Episode: row.Episode, Ext: ext,
+		Container: tech.Container, VideoCodec: tech.VideoCodec, AudioCodec: tech.AudioCodec,
+	}), "append a file to a show that gained a season")
 }
 
 // vacuumSource removes everything this row consumed from the source tree - the video, the

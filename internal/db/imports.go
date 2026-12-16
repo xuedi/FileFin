@@ -85,17 +85,21 @@ type Import struct {
 	// an ordinary import. Unlike Duplicate above it *is* stored - it is a decision the
 	// admin made, not a derived hint.
 	ReplaceMediaID string `json:"replaceMediaId"`
+	// AddToMediaID makes the row a further season of a library show: the file lands in that
+	// show's own folder under its title and year, beside the seasons already there, instead
+	// of starting a media of its own. Stored for the same reason as ReplaceMediaID.
+	AddToMediaID string `json:"addToMediaId"`
 }
 
 // InsertImport inserts a staged import row and returns its new id.
 func InsertImport(ctx context.Context, pool *sql.DB, imp Import) (int64, error) {
 	res, err := pool.ExecContext(ctx,
 		`INSERT INTO imports
-            (category_id, source_path, filename, title, year, status, api_json, poster, copied, total, error, delete_after, season, episode, part, subtitles, origin, confidence, replace_media_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            (category_id, source_path, filename, title, year, status, api_json, poster, copied, total, error, delete_after, season, episode, part, subtitles, origin, confidence, replace_media_id, add_to_media_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		imp.CategoryID, imp.SourcePath, imp.Filename, imp.Title, imp.Year,
 		imp.Status, imp.APIJSON, imp.Poster, imp.Copied, imp.Total, imp.Error, imp.DeleteAfter,
-		imp.Season, imp.Episode, imp.Part, imp.Subtitles, imp.Origin, imp.Confidence, imp.ReplaceMediaID)
+		imp.Season, imp.Episode, imp.Part, imp.Subtitles, imp.Origin, imp.Confidence, imp.ReplaceMediaID, imp.AddToMediaID)
 	if err != nil {
 		return 0, fmt.Errorf("insert import %q: %w", imp.SourcePath, err)
 	}
@@ -105,20 +109,21 @@ func InsertImport(ctx context.Context, pool *sql.DB, imp Import) (int64, error) 
 // importSelect reads every import row joined to its category so Category carries the
 // live category name (relpath); category is no longer stored on the row. A LEFT JOIN
 // keeps rows whose category_id is unset, yielding an empty Category.
-const importSelect = `SELECT i.id, i.category_id, c.name, i.source_path, i.filename, i.title, i.year, i.status, i.api_json, i.poster, i.copied, i.total, i.error, i.delete_after, i.season, i.episode, i.part, i.subtitles, i.origin, i.confidence, i.replace_media_id FROM imports i LEFT JOIN categories c ON c.id = i.category_id`
+const importSelect = `SELECT i.id, i.category_id, c.name, i.source_path, i.filename, i.title, i.year, i.status, i.api_json, i.poster, i.copied, i.total, i.error, i.delete_after, i.season, i.episode, i.part, i.subtitles, i.origin, i.confidence, i.replace_media_id, i.add_to_media_id FROM imports i LEFT JOIN categories c ON c.id = i.category_id`
 
 func scanImport(rows interface{ Scan(...any) error }) (Import, error) {
 	var imp Import
-	var category, subtitles, origin, confidence, replaceID sql.NullString
+	var category, subtitles, origin, confidence, replaceID, addToID sql.NullString
 	err := rows.Scan(&imp.ID, &imp.CategoryID, &category, &imp.SourcePath, &imp.Filename,
 		&imp.Title, &imp.Year, &imp.Status, &imp.APIJSON, &imp.Poster, &imp.Copied, &imp.Total, &imp.Error,
-		&imp.DeleteAfter, &imp.Season, &imp.Episode, &imp.Part, &subtitles, &origin, &confidence, &replaceID)
+		&imp.DeleteAfter, &imp.Season, &imp.Episode, &imp.Part, &subtitles, &origin, &confidence, &replaceID, &addToID)
 	imp.HasPoster = imp.Poster != ""
 	imp.Category = category.String
 	imp.Subtitles = subtitles.String
 	imp.Origin = origin.String
 	imp.Confidence = confidence.String
 	imp.ReplaceMediaID = replaceID.String
+	imp.AddToMediaID = addToID.String
 	imp.SubCount = countJSONArray(imp.Subtitles)
 	imp.HasSubtitles = imp.SubCount > 0
 	return imp, err
@@ -225,6 +230,18 @@ func UpdateImportReplace(ctx context.Context, pool *sql.DB, id int64, mediaID st
 		`UPDATE imports SET replace_media_id = ? WHERE id = ?`, mediaID, id)
 	if err != nil {
 		return fmt.Errorf("update import replace %d: %w", id, err)
+	}
+	return nil
+}
+
+// UpdateImportSeason places a staged row as a season of a library show (mediaID set) or as
+// its own media (mediaID empty), with the season/episode and category that placement gives.
+func UpdateImportSeason(ctx context.Context, pool *sql.DB, id int64, season, episode int, categoryID int64, mediaID string) error {
+	_, err := pool.ExecContext(ctx,
+		`UPDATE imports SET season = ?, episode = ?, category_id = ?, add_to_media_id = ? WHERE id = ?`,
+		season, episode, categoryID, mediaID, id)
+	if err != nil {
+		return fmt.Errorf("update import season %d: %w", id, err)
 	}
 	return nil
 }

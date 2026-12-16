@@ -300,6 +300,12 @@ body { min-height: 100vh; }
 .ff-confidence-low { background: var(--bulma-danger); color: #fff; cursor: help; }
 /* the category an import row was preselected into, and the evidence behind it */
 .ff-import-category { display: flex; align-items: center; gap: 0.4rem; }
+/* a show row's second line: where its files land (a further season of a library show, or a new show) */
+.ff-season-row td { border-top: none; padding-top: 0; font-size: 0.85rem; }
+.ff-season { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; }
+.ff-season-start { display: inline-flex; align-items: center; gap: 0.35rem; }
+.ff-season-start .input { width: 4.5rem; }
+.ff-season-preview { font-family: var(--bulma-code-family); }
 .ff-guess { cursor: help; }
 .ff-prog-section { margin-top: 1.4rem; }
 .ff-prog-waiting { margin-top: 0.5rem; }

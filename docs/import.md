@@ -116,6 +116,26 @@ trailing `-GROUP` or `@GROUP` credit is cut, and a CJK title in front of a roman
 dropped so the enricher has a title it can match. A folder name is parsed differently from a
 file name in exactly one respect: it has no extension, so nothing may be stripped from its end.
 
+### Season tags
+
+Anime releases name a later season in ways the plain `S02E05` schemes do not cover, and each of
+them used to read as season 1:
+
+- a **season marker beside a dash-style episode number** - `Title S2 - 01`, `Title S2 01`,
+  `Title Season 2 - 01` - keeps its season;
+- a **season tag closing the title** - `2nd Season`, `Second Season`, `Season 2`, `S2` - is cut
+  from the title and becomes the season, so `Kusuriya no Hitorigoto 2nd Season - 01` is the show
+  `Kusuriya no Hitorigoto`, season 2, episode 1. Roman numerals (`Overlord II`) stay in the title,
+  since too many real titles end in one;
+- a **folder** that carries such a tag speaks for the files inside it that only count episodes:
+  a subfolder for its own files, the entry folder when it holds a single run of episodes.
+
+Every one of these counts as a **stated** season, like `S02E05` or a `Season 2/` folder. An
+episode-only scheme (`Title - 07`) states nothing, so its season 1 is a default, and that
+difference is what the season suggestion below leans on. Continuous numbering (`Title - 25` as
+the first episode of season 2) cannot be told from season 1 by its name at all; only the library
+can, see **Adding a season to a library show**.
+
 ### Show or film is decided once per entry
 
 Any season or episode marker anywhere in an entry makes the **whole entry** a show, and that
@@ -178,6 +198,61 @@ A hard failure makes the row **low**; a soft failure, or a win by a source other
 expected one, makes it **medium**; everything else is **high**. The import page sorts
 low-confidence rows to the top and names the failed check in the marker's tooltip, so the
 admin reads the few rows worth reading instead of all of them.
+
+## Adding a season to a library show
+
+A show that is already in the library is extended rather than duplicated. Every show row of the
+import folder page is matched against the library's **shows** - items any of whose files carry a
+season or episode - by **normalized title only**: a later season premieres in a later year, so
+the year must not keep the two apart. When several shows share the title, the closest year not
+after the row's wins (a season cannot come before its show), then the closest overall; a row
+without a year takes the most recent show.
+
+A matched row gets a second line, **Another season of** *show*?, with the season it suggests, a
+**number episodes from 1** tick, the resulting range (`S02E01-S02E24`) and what the show already
+holds. While ticked, the row's title, year and category step aside: the files land in the show's
+**own folder**, named after the show's title and year, whatever the release called itself. A
+show row with no match lands as **a new show**, which always starts at season 1. Either line has
+a picker over every library show, for a library title that differs from the release name.
+
+```mermaid
+flowchart TD
+    R[show row] --> M{library show with<br/>the same title?}
+    M -->|no| N[a new show from season 1<br/>picker can still name a library show]
+    M -->|yes| O{does the library hold<br/>its episodes as they are?}
+    O -->|all or some| D[not preselected:<br/>a re-import or a gap being filled]
+    O -->|none| A[preselected: another season]
+    A --> S{season the files state<br/>is free?}
+    S -->|yes| S1[that season]
+    S -->|no or none stated| S2[first season the show is missing,<br/>else the one after its last]
+    S1 --> RN[number from 1 ticked when the season<br/>is new and the first episode is not 1]
+    S2 --> RN
+```
+
+- **Placement:** the row's lowest season becomes the chosen one and any later seasons in the
+  same entry follow in order. Renumbering rebases each season's episodes to start at 1, which
+  is what continuous numbering needs. Specials follow the ones the show already has.
+- **Clashes are refused, never overwritten:** if the chosen season already holds any of the
+  row's episodes, or another waiting row has claimed them, the row says so and cannot be imported
+  until the season changes. The server checks this again on Import and skips such a row, and an
+  ordinary name collision still fails the file rather than overwriting it.
+- **Re-resolved server-side:** the page asks the server for every preview and suggestion, so the
+  placement maths lives in one place, and Import re-reads the show. A show that has left the
+  library in the meantime imports as a new show, logged.
+- **Watch state:** the show's `meta.json` keeps every field, including when it was added. A user
+  who had finished the show would otherwise see the new season as watched too, so that user's
+  watched flag becomes a resume pointer at the first new episode. The earlier seasons still count
+  as watched and the show moves into their Continue row (`playback-state.md`).
+- **Cache:** the show's cache rows are re-derived from its folder, as the replace does, so the new
+  episodes take their place in season order rather than trailing the seasons already there.
+
+Adding a season and **replacing** exclude each other on one row: a row the library already holds
+as it is shows the Dup marker and the replace tick as before, and ticking "another season"
+hides both.
+
+The **upload / preCheck page** offers the same line for each staged show (not for Plex or
+Jellyfin, which bring their own seasons). There the choice is written onto the staged rows,
+season, episode, category and the target show, when **Start import** is pressed.
 
 ## Which category a row is preselected into
 
@@ -292,6 +367,7 @@ stateDiagram-v2
 | `api_json`    | source-supplied `meta.json` blob; written by Plex (an `importer.Meta` from Plex's fields), empty for folder/upload. The importer writes it verbatim but leaves the folder unenriched, so the enricher later fills gaps additively. OMDb is still never called here |
 | `origin`      | which front stage produced the row (`folder` / `upload` / `plex`); a UI hint only, the importer ignores it |
 | `replace_media_id` | the library item this row swaps the payload of instead of creating a media, empty for an ordinary import. Unlike `duplicate` it is stored: it is a decision the admin made, not a derived hint |
+| `add_to_media_id` | the library show this row adds a season to: the file lands in that show's folder under its title and year. Empty for an ordinary import; stored for the same reason as `replace_media_id`, and the two exclude each other |
 
 The `duplicate` field on the wire (and the `duplicateId` beside it, naming the matched item)
 has no column behind it: both are derived per response from the live library (see **Duplicate
@@ -348,7 +424,11 @@ duplicate would train the admin to click past the warning. An **episode** row is
 differently: a show folder matching by title is expected, so a file counts as a duplicate only
 when the matched item already holds that exact season/episode. A whole row is a duplicate only
 when **every** file behind it is, so a season pack with one episode already imported still
-reads as new work rather than a re-import.
+reads as new work rather than a re-import. Episodes are compared under the season their names
+give - with season tags read (**Season tags**, above), a season 2 release no longer collides with
+season 1 just because its names used to parse as S1. A release that states no season at all
+still reads as a re-import of season 1, and "another season of" (**Adding a season to a library
+show**) is how it becomes season 2 instead.
 
 Nothing is blocked or dropped automatically: a deliberate re-import (a better rip of a film
 already in the library) stays the admin's call. Both tables mark a duplicate row in the **Dup**
@@ -579,9 +659,12 @@ client-side and finishes before staging; it is unrelated to the server-side copy
 
 | method + path                          | purpose                                        |
 |----------------------------------------|------------------------------------------------|
-| `GET  /api/admin/import/folder`        | import page: the folder path + one item per recognised media (id, entry, title, year, isShow, confidence, doubts, files, bytes, subs, poster, duplicate + duplicateId, the guessed categoryId + the reason for it); writes nothing |
+| `GET  /api/admin/import/folder`        | import page: the folder path + one item per recognised media (id, entry, title, year, isShow, confidence, doubts, files, bytes, subs, poster, duplicate + duplicateId, the guessed categoryId + the reason for it, and for a show its episodes and season plan); writes nothing |
 | `GET  /api/admin/import/folder/{id}/duplicate` | import page: the incoming-vs-library comparison behind a Dup marker (404 when the item is no longer a duplicate) |
-| `POST /api/admin/import/folder/start`  | import page: queue the listed media (per row: id, title, year, categoryId) as `import` rows |
+| `POST /api/admin/import/folder/start`  | import page: queue the listed media (per row: id, title, year, categoryId, and for a show where it lands: a library show or a new one, the first season, renumber) as `import` rows |
+| `GET  /api/admin/import/shows`         | both import pages: the library shows a show row can be added to, for the picker |
+| `POST /api/admin/import/season/plan`   | both import pages: what a season choice does - match, suggested season and renumber, preview, clash - for a row's episodes or staged rows; writes nothing |
+| `POST /api/admin/imports/season`       | preCheck page: place staged rows as a season of a library show or as a new show (409 on a clash) |
 | `POST /api/admin/import/upload/begin`  | upload source: open a `/tmp` session, return token|
 | `POST /api/admin/import/upload/file`   | upload source: store one file (multipart) in the session|
 | `POST /api/admin/import/upload/assess` | upload source: stage the session dir (delete_after on)|

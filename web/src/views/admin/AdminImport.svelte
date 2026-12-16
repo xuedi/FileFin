@@ -1,7 +1,8 @@
 <script>
   import { getContext } from 'svelte'
-  import { treeMarker, humanSize } from '../../lib/app.svelte.js'
+  import { treeMarker, humanSize, joinsShow } from '../../lib/app.svelte.js'
   import DupCompare from '../../components/DupCompare.svelte'
+  import SeasonChoice from '../../components/SeasonChoice.svelte'
   const app = getContext('app')
 
   // confidenceHint spells out why a row is not fully trusted, so the marker explains itself
@@ -63,14 +64,19 @@
             </td>
             <td class="ff-import-entry" title={item.entry}>{item.entry}{item.dir ? '/' : ''}</td>
             <td class="has-text-grey">{item.isShow ? 'show' : 'film'}</td>
-            <td><input class="input is-small ff-inline-input" bind:value={item.title} /></td>
-            <td><input class="input is-small ff-year-input" type="text" bind:value={item.year} /></td>
+            {#if joinsShow(item)}
+              <!-- A further season takes its show's title and year, so there is nothing to type. -->
+              <td colspan="2" class="has-text-grey" title="A further season is named after the library show it joins">from the library show</td>
+            {:else}
+              <td><input class="input is-small ff-inline-input" bind:value={item.title} /></td>
+              <td><input class="input is-small ff-year-input" type="text" bind:value={item.year} /></td>
+            {/if}
             <td>{item.files}</td>
             <td>{humanSize(item.bytes)}</td>
             <td>{#if item.hasPoster}<span class="has-text-success has-text-weight-bold" title="Poster found">&#10003;</span>{/if}</td>
             <td>{#if item.subCount > 0}<span class="has-text-success has-text-weight-bold" title="Subtitle files found">{item.subCount}</span>{/if}</td>
             <td class="has-text-centered">
-              {#if item.duplicate}
+              {#if item.duplicate && !joinsShow(item)}
                 <div class="ff-dup">
                   <button
                     class="ff-dup-icon"
@@ -91,10 +97,11 @@
             </td>
             <td>
               <div class="ff-import-category">
-                {#if item.replace}
-                  <!-- The file lands in the folder of the item it replaces, so there is
-                       nothing to pick here and an empty dropdown would only mislead. -->
-                  <span class="has-text-grey" title="A replacement lands in the folder of the item it replaces, so that item's category decides where it goes">
+                {#if item.replace || joinsShow(item)}
+                  <!-- The file lands in the folder of the item it replaces (or the show it
+                       joins), so there is nothing to pick here and an empty dropdown would
+                       only mislead. -->
+                  <span class="has-text-grey" title="The file lands in the folder of the library item, so that item's category decides where it goes">
                     where it already is
                   </span>
                 {:else}
@@ -115,6 +122,14 @@
               <button class="button is-small is-danger" title="Leave this media in the import folder" onclick={() => app.dropImportItem(item)}>X</button>
             </td>
           </tr>
+          {#if item.isShow && item.seasonPlan && !(item.duplicate && item.replace)}
+            <tr class="ff-season-row">
+              <td></td>
+              <td colspan="11">
+                <SeasonChoice {item} />
+              </td>
+            </tr>
+          {/if}
         {/each}
         {#if app.importItems.length === 0}
           <tr><td colspan="12" class="has-text-grey">No media found in the import folder.</td></tr>
