@@ -54,6 +54,21 @@ func (m *Manager) Rename(oldFolder, newFolder string) error {
 	return nil
 }
 
+// RemoveAll deletes a media folder under its lock, so a writer that queued behind the delete
+// finds the folder gone and fails rather than re-creating it with a fresh meta.json.
+func (m *Manager) RemoveAll(folder string) error {
+	l := m.lockFor(folder)
+	l.Lock()
+	defer l.Unlock()
+	if err := os.RemoveAll(folder); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	delete(m.locks, folder)
+	m.mu.Unlock()
+	return nil
+}
+
 // Update loads folder's meta.json, applies fn, and writes the result atomically under
 // the folder lock, returning the written Meta. A missing meta.json starts from an empty
 // Meta. The whole read-modify-write is serialized so concurrent writers can never drop

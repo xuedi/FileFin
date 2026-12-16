@@ -119,7 +119,8 @@
               </div>
             </td>
             <td class="ff-row-actions">
-              <button class="button is-small is-danger" title="Leave this media in the import folder" onclick={() => app.dropImportItem(item)}>X</button>
+              <button class="button is-small is-info is-light" title="Leave this in the import folder for now" onclick={() => app.dropImportItem(item)}>-</button>
+              <button class="button is-small is-danger" title="Delete this from the import folder" onclick={() => app.askDeleteImportItem(item)}>X</button>
             </td>
           </tr>
           {#if item.isShow && item.seasonPlan && !(item.duplicate && item.replace)}
@@ -154,7 +155,7 @@
       <button class="button is-primary" disabled={!app.importReady} onclick={() => app.startFolderImport()}>Import</button>
     </div>
 
-    <!-- Taken off the table with X, kept here so a mis-click (or a change of mind) costs one
+    <!-- Taken off the table with -, kept here so a mis-click (or a change of mind) costs one
          click instead of a rescan. -->
     {#if app.importSkipped.length > 0}
       <p class="label is-small has-text-grey ff-skipped-head">Not importing</p>

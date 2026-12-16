@@ -57,6 +57,7 @@ type scanItem struct {
 	ID          string `json:"id"`
 	Entry       string `json:"entry"`
 	Dir         bool   `json:"dir"`
+	WholeEntry  bool   `json:"wholeEntry"`
 	Title       string `json:"title"`
 	Year        int    `json:"year"`
 	Files       int    `json:"files"`

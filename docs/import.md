@@ -9,8 +9,9 @@ media with the title, year, file count, size, poster/subtitle markers, and dupli
 import would use, plus an editable title/year and its own **category dropdown** per row. One
 **Import** button at the bottom queues every listed row - each into the category its row names.
 There is no second step and no global category picker; a row that should stay behind is dropped
-from the table with its **X** and lands in a plain **Not importing** list under the button, where
-a **+** puts it back where it was, edits and all.
+from the table with its blue **-** and lands in a plain **Not importing** list under the button,
+where a **+** puts it back where it was, edits and all. The row's red **X** is different: it
+deletes the row's sources from the import folder itself (see "Deleting from the import folder").
 
 The other three sources need their own flow (an upload has to transfer files first, Plex and
 Jellyfin have to locate and map a foreign library), so they keep the **preCheck page**
@@ -322,6 +323,42 @@ category it sits in; a contradiction is listed on the **Needs attention** page
 (`rematch.md`) - the same page that already answers "something about this item is wrong".
 A category that declares neither can never be contradicted, and nothing is ever moved
 automatically: the report names the category the facets point at and leaves the decision alone.
+
+## Deleting from the import folder
+
+A row's red **X** removes what the row stands for from the import folder, after the same
+confirmation dialog the detail page's Delete uses (see `library.md`): the entry name, whether
+the whole folder goes or how many files, the size, and that it cannot be undone. On success the
+row leaves the table; it does not move to Not importing. The server re-scans the folder and
+resolves the row by its id, exactly as Import does, so no path ever comes from the browser.
+
+What an **X** takes depends on how much of its entry the row is:
+
+```mermaid
+flowchart TD
+    X["X on a row"] --> S["re-scan, resolve the row by id"]
+    S --> W{"the row is the only media<br/>its top-level entry folder yields?"}
+    W -->|yes| F["the whole entry folder:<br/>nfo files, samples, artwork and all"]
+    W -->|"no (several rows, or a loose file at the root)"| P["the row's videos + the sidecar subtitles and poster<br/>that ride along with them (the vacuum's rule)"]
+    P --> O["minus any file another row would import"]
+    O --> E["then prune the folders that emptied, up to the import root"]
+    F --> G{"a staged or copying import row<br/>still reads one of these files?"}
+    E --> G
+    G -->|yes| R["409, nothing removed"]
+    G -->|no| D["remove; answer files, bytes, whether the folder went"]
+```
+
+- The scan marks each row with **`wholeEntry`** so the page can say up front whether the folder
+  goes, and sends that promise back with the delete. The server re-derives it; when the folder
+  has changed since the table was drawn and the two disagree, the delete is refused rather than
+  taking more (or less) than the dialog said. Deleting one row of a two-row entry makes the
+  other row its entry's only media, and the page updates that row's promise to match.
+- Every path removed must lie inside the import folder, and an import folder that is the data
+  dir (or contains it) refuses every delete.
+- **Permissions.** An entry copied in by another user is often not writable by the service
+  account, so the server cannot unlink inside it - the same wall that makes delete-after fail
+  silently. The delete reports it in words ("belongs to another user and cannot be deleted by
+  the server"), naming the path that refused, instead of a bare server error.
 
 ## Status lifecycle
 
@@ -659,7 +696,8 @@ client-side and finishes before staging; it is unrelated to the server-side copy
 
 | method + path                          | purpose                                        |
 |----------------------------------------|------------------------------------------------|
-| `GET  /api/admin/import/folder`        | import page: the folder path + one item per recognised media (id, entry, title, year, isShow, confidence, doubts, files, bytes, subs, poster, duplicate + duplicateId, the guessed categoryId + the reason for it, and for a show its episodes and season plan); writes nothing |
+| `GET  /api/admin/import/folder`        | import page: the folder path + one item per recognised media (id, entry, wholeEntry, title, year, isShow, confidence, doubts, files, bytes, subs, poster, duplicate + duplicateId, the guessed categoryId + the reason for it, and for a show its episodes and season plan); writes nothing |
+| `DELETE /api/admin/import/folder/{id}` | import page: delete the row's sources from the import folder - the whole entry folder when the row is its only media, else the row's own files (`?whole=` is the page's promise; 409 when it no longer holds, or while a staged row reads the files) |
 | `GET  /api/admin/import/folder/{id}/duplicate` | import page: the incoming-vs-library comparison behind a Dup marker (404 when the item is no longer a duplicate) |
 | `POST /api/admin/import/folder/start`  | import page: queue the listed media (per row: id, title, year, categoryId, and for a show where it lands: a library show or a new one, the first season, renumber) as `import` rows |
 | `GET  /api/admin/import/shows`         | both import pages: the library shows a show row can be added to, for the picker |

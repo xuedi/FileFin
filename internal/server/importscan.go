@@ -25,9 +25,12 @@ import (
 // derived from the filesystem on every read and never stored - the page is a preview of what
 // an import would create, and nothing is written until the admin presses Import.
 type importItem struct {
-	ID          string   `json:"id"`    // stable across scans: derived from entry + recognised title/year
-	Entry       string   `json:"entry"` // the top-level entry it lives in
-	Dir         bool     `json:"dir"`
+	ID    string `json:"id"`    // stable across scans: derived from entry + recognised title/year
+	Entry string `json:"entry"` // the top-level entry it lives in
+	Dir   bool   `json:"dir"`
+	// WholeEntry is set when this row is the only media its directory entry yields, so
+	// deleting the row takes the whole entry folder with it.
+	WholeEntry  bool     `json:"wholeEntry"`
 	Title       string   `json:"title"`
 	Year        int      `json:"year"`
 	IsShow      bool     `json:"isShow"`
@@ -360,7 +363,22 @@ func scanImportFolder(folder string) ([]importItem, error) {
 		}
 		loose = append(loose, f)
 	}
-	return append(items, itemsFromLooseFiles(loose)...), nil
+	items = append(items, itemsFromLooseFiles(loose)...)
+	markWholeEntries(items)
+	return items, nil
+}
+
+// markWholeEntries flags each row that is the only media of its directory entry.
+func markWholeEntries(items []importItem) {
+	perEntry := map[string]int{}
+	for _, it := range items {
+		if it.Dir {
+			perEntry[it.Entry]++
+		}
+	}
+	for i := range items {
+		items[i].WholeEntry = items[i].Dir && perEntry[items[i].Entry] == 1
+	}
 }
 
 // fileGroup is the files of one immediate subfolder of an entry (or of the entry root),

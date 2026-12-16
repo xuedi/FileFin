@@ -20,6 +20,7 @@
   import NeedsAttention from './views/admin/NeedsAttention.svelte'
   import UserSettings from './views/settings/UserSettings.svelte'
   import Toast from './components/Toast.svelte'
+  import ConfirmDelete from './components/ConfirmDelete.svelte'
   import GithubLink from './components/GithubLink.svelte'
 
   const app = new AppState()
@@ -202,3 +203,4 @@
 {/if}
 
 <Toast />
+<ConfirmDelete ask={app.confirmDelete} onconfirm={() => app.runConfirmedDelete()} oncancel={() => app.cancelDelete()} />

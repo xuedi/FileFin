@@ -744,3 +744,11 @@ div.ff-edit-poster { min-height: 12rem; }
   .ff-merge-table tr { border-bottom: 1px solid var(--bulma-border-weak); padding: 0.5rem 0; }
   .ff-merge-table td { border: none; padding: 0.2rem 0 0.2rem 1rem; }
 }
+
+/* delete confirmation */
+.ff-confirm .modal-card { max-width: 36rem; }
+.ff-confirm-list { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1rem; margin: 0.6rem 0 1rem; }
+.ff-confirm-list dt { color: var(--bulma-text-weak); }
+.ff-confirm-list dd { margin: 0; overflow-wrap: anywhere; }
+.ff-confirm-error { margin-top: 1rem; }
+.ff-confirm-foot { justify-content: flex-end; gap: 0.5rem; }

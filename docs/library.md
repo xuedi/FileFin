@@ -227,6 +227,44 @@ section together. A request that carries no markers section leaves the stored ma
 so a rename can never wipe what past imports taught; a request that carries a `learned` map
 replaces it, which is how a single wrong marker is pruned.
 
+## Deleting a library item
+
+The detail page's **Admin** box ends in a red **Delete**. It is the one place FileFin removes a
+media folder from the data dir: everything else there is written only by named writers (the
+importer, the enricher and the other agents, the playback-state handlers, the rename engine),
+and none of them deletes a folder.
+
+The button opens a **confirmation dialog** (shared with the import page's delete, see
+`import.md`) that names the item, its folder, how many video files it holds and what they weigh,
+and says that every user's watch state goes with it and that the delete cannot be undone. The
+red button repeats the action ("Delete 24 video files"). On success the item is dropped from
+the page's home rows, category grid and search results, and the browser lands on the item's
+category page. A refusal keeps the dialog open with the server's reason.
+
+```mermaid
+flowchart TD
+    A["DELETE /api/admin/media/{id}"] --> R["resolve the item from the cache by id<br/>(the browser never sends a path)"]
+    R --> P{"folder is a direct child of its category,<br/>its id matches, no config.json?"}
+    P -->|no| X1["409: not deleted, with the reason"]
+    P -->|yes| B{"busy?<br/>an import copying into it, replacing it or adding a season,<br/>or the optimizer encoding one of its files"}
+    B -->|yes| X2["409: which work, try again later"]
+    B -->|no| L["take the folder's meta.json lock"]
+    L --> D["remove the folder recursively"]
+    D -->|fails part way| X3["error in words (a permission error names the path);<br/>cache untouched, discovery reconciles what went"]
+    D -->|done| C["drop every cache row keyed on the id:<br/>media, files, facets, user state, health, every agent queue"]
+    C --> OK["answer files, bytes and the category id; one log line"]
+```
+
+- **The path is checked, not trusted.** The cached path must be exactly the media folder its id
+  names - inside its category's folder, one level down - and must not hold a `config.json`, so
+  neither the data dir, a category, nor a folder outside the library can be removed through it.
+- **The meta lock is held across the removal.** A `meta.json` writer that arrives meanwhile (the
+  enricher, a playback-state event) waits, then finds the folder gone and fails, instead of
+  re-creating the folder with a fresh `meta.json`.
+- **No guard for playback.** A running HLS session keeps reading the file it already opened and
+  is reaped once idle, so a stream in progress is no reason to refuse.
+- **What stays.** Cast photos in `.people/` are shared across items and are left alone.
+
 ## Naming formats
 
 The media-folder naming style is chosen once in Settings (the `mediafmt` set of valid formats)
@@ -244,7 +282,7 @@ rename engine (see [`rename.md`](rename.md)).
 |-----------------------------------------|--------------------------------------------------------------------------------------|
 | `GET /api/categories`                   | list categories (id, name, leaf, alias, parentId)                                    |
 | `GET /api/category/{id}/media`          | list a category's media (+ user watched flag)                                        |
-| `GET /api/media/{id}`                   | full media detail                                                                    |
+| `GET /api/media/{id}`                   | full media detail (including its folder and category id)                             |
 | `GET /api/media/{id}/poster`            | base poster image (`?size=detail\|tile` for sized WebP, see `agents/thumbnailer.md`) |
 | `GET /api/home`                         | the home rows, each capped items + total + the search that reproduces it             |
 | `GET /api/search`                       | library-wide listing (`q`, `field`, `status`, `fav`, `sort`, `dir`)                  |
@@ -253,4 +291,5 @@ rename engine (see [`rename.md`](rename.md)).
 | `GET /api/admin/categories/{name}`      | one category's page: identity, markers, learned markers with their other homes       |
 | `PUT /api/admin/categories/{name}`      | the single write path: alias, other-media flag, markers                              |
 | `POST /api/admin/categories/reorder`    | renumber one parent's children (siblings only)                                       |
+| `DELETE /api/admin/media/{id}`          | delete the item's folder from disk and its rows from the cache (409 while busy)      |
 | `POST /api/admin/rebuild`               | flush and rebuild the cache from disk                                                |

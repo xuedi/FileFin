@@ -69,6 +69,8 @@ type mediaDetail struct {
 	Description     string     `json:"description"`
 	Plot            string     `json:"plot"`
 	HasPoster       bool       `json:"hasPoster"`
+	CategoryID      int64      `json:"categoryId"`
+	Folder          string     `json:"folder"` // relative to the data dir, like each file's path
 	Files           []fileInfo `json:"files"`
 	Metadata        []pair     `json:"metadata"`
 	Ratings         []pair     `json:"ratings"`
@@ -364,6 +366,7 @@ func (s *Server) handleMediaDetail(w http.ResponseWriter, r *http.Request) {
 	d := mediaDetail{
 		ID: m.ID, Title: m.Title, Year: m.Year,
 		Description: m.Description, Plot: m.Plot, HasPoster: m.Poster != "",
+		CategoryID: m.CategoryID, Folder: relTo(s.dataDir(), m.Path),
 		Files: []fileInfo{}, Metadata: []pair{}, Ratings: []pair{}, Technical: []pair{},
 		Actors: []string{}, Genres: []string{}, Tags: []string{},
 	}

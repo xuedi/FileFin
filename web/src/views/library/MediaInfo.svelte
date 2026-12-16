@@ -196,6 +196,10 @@
             </button>
             <p class="help">Extract subtitle tracks embedded in the video files into playable sidecars.</p>
           </div>
+          <div class="ff-admin-action">
+            <button class="button is-danger is-outlined" onclick={() => app.askDeleteMedia()}>Delete</button>
+            <p class="help">Remove this item's folder from disk and the item from the library.</p>
+          </div>
         </div>
       {/if}
     </div>

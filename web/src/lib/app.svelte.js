@@ -396,6 +396,11 @@ export class AppState {
   toasts = $state([])
   _toastSeq = 0
 
+  // The open delete confirmation, or null: { title, lines: [[label, value]], confirmLabel,
+  // failText, run, busy, error }. run performs the delete and throws on failure, which keeps
+  // the dialog open with the server's reason.
+  confirmDelete = $state(null)
+
   formatBoxes = [
     {
       id: 'filefin',
@@ -437,7 +442,7 @@ export class AppState {
   // decides what this page reads.
   importFolderPath = $state('')
   importItems = $state([])
-  importSkipped = $state([]) // rows taken off the table with X, offered back under the button
+  importSkipped = $state([]) // rows taken off the table with -, offered back under the button
   importShows = $state([]) // library shows a show row can be added to as a further season
   importScanning = $state(false)
   importScanError = $state('')
@@ -1746,6 +1751,102 @@ export class AppState {
 
   dismissToast(id) {
     this.toasts = this.toasts.filter((t) => t.id !== id)
+  }
+
+  // --- deletes, all behind one confirmation ---
+
+  askDelete(opts) {
+    this.confirmDelete = { busy: false, error: '', ...opts }
+  }
+
+  cancelDelete() {
+    if (!this.confirmDelete?.busy) this.confirmDelete = null
+  }
+
+  async runConfirmedDelete() {
+    const c = this.confirmDelete
+    if (!c || c.busy) return
+    c.busy = true
+    c.error = ''
+    try {
+      await c.run()
+      this.confirmDelete = null
+    } catch (e) {
+      c.error = (await errText(e)) || c.failText
+      c.busy = false
+    }
+  }
+
+  // askDeleteMedia confirms removing the open detail item's folder from disk.
+  askDeleteMedia() {
+    const d = this.detail
+    if (!d) return
+    const n = d.files.length
+    const files = `${n} video file${n === 1 ? '' : 's'}`
+    this.askDelete({
+      title: `Delete "${d.title}"?`,
+      lines: [
+        ['Folder', d.folder],
+        ['Files', `${files}, ${humanSize(this.detailBytes)}, with their subtitles, posters and metadata`],
+        ['Watch state', "every user's progress, watched marks, ratings and favorite for this item"],
+      ],
+      confirmLabel: `Delete ${files}`,
+      failText: 'Could not delete this item',
+      run: () => this.deleteMedia(d),
+    })
+  }
+
+  async deleteMedia(d) {
+    const r = await api('/api/admin/media/' + encodeURIComponent(d.id), { method: 'DELETE' })
+    const keep = (m) => m.id !== d.id
+    for (const row of Object.values(this.homeData)) {
+      const before = row.items.length
+      row.items = row.items.filter(keep)
+      row.total -= before - row.items.length
+    }
+    this.categoryMedia = this.categoryMedia.filter(keep)
+    this.searchResults = this.searchResults.filter(keep)
+    this.detail = null
+    this.toast('success', `Deleted "${d.title}" from the library.`)
+    this.go('/category/' + (r?.categoryId ?? d.categoryId))
+  }
+
+  // askDeleteImportItem confirms removing an import row's sources from the import folder.
+  askDeleteImportItem(item) {
+    const n = item.files
+    const files = `${n} video file${n === 1 ? '' : 's'}`
+    const name = item.entry + (item.dir ? '/' : '')
+    this.askDelete({
+      title: `Delete "${item.entry}" from the import folder?`,
+      lines: item.wholeEntry
+        ? [
+            ['Entry', name],
+            ['Removes', `the whole folder ${name}, with everything in it`],
+            ['Size', `${humanSize(item.bytes)} of video`],
+          ]
+        : [
+            ['Entry', name],
+            ['Removes', `${files} of "${item.title}", with their subtitles and poster`],
+            ['Size', humanSize(item.bytes)],
+          ],
+      confirmLabel: item.wholeEntry ? 'Delete the folder' : `Delete ${files}`,
+      failText: 'Could not delete this from the import folder',
+      run: () => this.deleteImportItem(item),
+    })
+  }
+
+  async deleteImportItem(item) {
+    // The server re-derives whether the folder goes; whole says what this page promised, so a
+    // folder that changed since the table was drawn is refused rather than taken.
+    await api(`/api/admin/import/folder/${encodeURIComponent(item.id)}?whole=${item.wholeEntry ? 1 : 0}`, {
+      method: 'DELETE',
+    })
+    this.importItems = this.importItems.filter((i) => i.id !== item.id)
+    this.importSkipped = this.importSkipped.filter((i) => i.id !== item.id)
+    // The server's rule: a row left alone in its entry folder now takes the folder with it.
+    const left = [...this.importItems, ...this.importSkipped].filter((i) => i.dir && i.entry === item.entry)
+    if (left.length === 1) left[0].wholeEntry = true
+    this.toast('success', item.wholeEntry ? `Deleted the folder "${item.entry}" from the import folder.` : `Deleted "${item.title}" from the import folder.`)
   }
 
   // repairSubtitles externalises one item's embedded subtitle tracks now, instead of waiting

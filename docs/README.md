@@ -26,10 +26,10 @@ A native phone/TV client lives in its own repo: [FileFin-client](https://github.
 | [`agents/tmdb.md`](agents/tmdb.md) | TMDb matcher | TMDb snapshot by IMDb id or a year-strict title search, the second metadata source |
 | [`agents/people.md`](agents/people.md) | People agent | Cast from TMDb by IMDb id, each person's photo stored once in `.people/`, the Cast card's merged list |
 | [`agents/discovery.md`](agents/discovery.md) | Discovery agent | Timer-driven reconcile, queue refill, `media_health` checks and subtitle repair as a rolling sweep |
-| [`import.md`](import.md) | Import | Source front stages, recognition (marker cut, season tags, entry grouping, confidence), adding a season to a library show, category prediction from markers, the preCheck page, the import poller, the `imports` table |
+| [`import.md`](import.md) | Import | Source front stages, recognition (marker cut, season tags, entry grouping, confidence), adding a season to a library show, category prediction from markers, deleting from the import folder, the preCheck page, the import poller, the `imports` table |
 | [`playback.md`](playback.md) | Video player | Direct-play (by probed format) vs HLS transcode, subtitles |
 | [`mediaformat.md`](mediaformat.md) | Media format & categories | On-disk layout, the `config.json` discriminator, the category tree and its markers, probed-format truth |
-| [`library.md`](library.md) | Library & cache | The media cache, rebuild, browsing, the admin library list and category page, naming formats |
+| [`library.md`](library.md) | Library & cache | The media cache, rebuild, browsing, the admin library list and category page, deleting an item, naming formats |
 | [`tags.md`](tags.md) | Tags | Hand-curated tags vs. API genres, the `meta.json` version fold, the sidebar accordion, tag search, the admin tag manager |
 | [`playback-state.md`](playback-state.md) | Playback state | Per-user state in `meta.json`: resume pointer, watched flag, favorite, rating |
 | [`mdl.md`](mdl.md) | MyDramaList import | Scrape a public MDL list, match to the library, import watched + 1-10 ratings |
