@@ -49,7 +49,7 @@ the bar's button is the only way in. The bar decides when the player's chrome sh
 ```mermaid
 flowchart TD
   E[pointer moves over the frame, a tap,<br/>keyboard focus, a seek or volume change] --> W[chrome shown]
-  W -->|mouse rests 2.5 s| H[chrome and cursor hidden]
+  W -->|mouse rests 3 s| H[chrome and cursor hidden]
   W -->|pointer leaves the frame<br/>outside fullscreen| H
   P[paused, subtitle menu open,<br/>seek bar being dragged] -->|always| W
 ```

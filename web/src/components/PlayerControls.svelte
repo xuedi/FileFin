@@ -10,7 +10,7 @@
   let { video, extra, seekKeys = true } = $props()
 
   // How long the mouse must rest before the chrome fades out.
-  const idleAfter = 2500
+  const idleAfter = 3000
 
   let bar = $state(null)
   let seekEl = $state(null)
@@ -110,10 +110,16 @@
       idle = false
       timer = setTimeout(() => (idle = true), idleAfter)
     }
-    // Browsers fire a zero-distance mousemove when the layout changes under a still cursor -
-    // entering fullscreen does exactly that - so only a move that went somewhere counts.
+    // Browsers fire mousemove at a still cursor whenever the layout under it changes - entering
+    // fullscreen, or the bar's own clock and seek bar ticking - so only a move to a new spot on
+    // the screen counts.
+    let lastX = null
+    let lastY = null
     const onMove = (e) => {
-      if (e.movementX || e.movementY) wake()
+      if (e.screenX === lastX && e.screenY === lastY) return
+      lastX = e.screenX
+      lastY = e.screenY
+      wake()
     }
     const onDown = (e) => {
       revealOnly = e.pointerType === 'touch' && !shown
