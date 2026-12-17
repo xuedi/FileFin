@@ -516,37 +516,116 @@ body { min-height: 100vh; }
 .ff-detail-poster img { width: 100%; border-radius: 8px; display: block; }
 .ff-video-player { display: block; width: 100%; max-height: 70vh; background: black; border-radius: 8px; }
 
-/* player frame: the video plus its overlay buttons; fullscreen takes the frame, and in
-   fullscreen a resting mouse hides the overlay and the cursor (.ff-idle, set by idleChrome) */
+/* player frame: the video plus its chrome (the control bar, and TokTok's title bar), which
+   fades out with the cursor while the mouse rests (.ff-chrome-off, set by PlayerControls);
+   fullscreen takes the whole frame */
 .ff-player-frame { position: relative; margin: 0.75rem 0; }
 .ff-player-frame:fullscreen { margin: 0; background: #000; display: flex; flex-direction: column; justify-content: center; }
 .ff-player-frame:fullscreen .ff-video-player { height: 100%; max-height: none; border-radius: 0; object-fit: contain; }
-.ff-player-frame.ff-idle { cursor: none; }
 .ff-player-overlay { transition: opacity 0.25s; }
-.ff-player-frame.ff-idle .ff-player-overlay { opacity: 0; pointer-events: none; }
-.ff-player-frame > .ff-player-overlay:not(.tok-bar) {
+.ff-player-frame.ff-chrome-off { cursor: none; }
+.ff-player-frame.ff-chrome-off .ff-player-overlay { opacity: 0; pointer-events: none; }
+
+/* the control bar along the bottom of the video: seek bar on top, buttons below */
+.ff-controls {
   position: absolute;
-  top: 0.6rem;
-  right: 0.6rem;
-  display: flex;
-  gap: 0.4rem;
-  opacity: 0;
-}
-.ff-player-frame:hover > .ff-player-overlay,
-.ff-player-frame:focus-within > .ff-player-overlay { opacity: 1; }
-.ff-player-frame.ff-idle > .ff-player-overlay { opacity: 0; }
-.ff-player-btn {
-  background: rgba(0, 0, 0, 0.55);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 1.6rem 0.75rem 0.4rem;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+  border-radius: 0 0 8px 8px;
   color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  user-select: none;
+}
+.ff-player-frame:fullscreen .ff-controls, .tok .ff-controls { border-radius: 0; }
+.ff-seek { position: relative; height: 1rem; display: flex; align-items: center; cursor: pointer; touch-action: none; outline: none; }
+.ff-seek-track { position: relative; width: 100%; height: 4px; background: rgba(255, 255, 255, 0.25); border-radius: 2px; transition: height 0.1s; }
+.ff-seek:hover .ff-seek-track, .ff-seek-active .ff-seek-track { height: 6px; }
+.ff-seek-loaded, .ff-seek-played { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; }
+.ff-seek-loaded { background: rgba(255, 255, 255, 0.4); }
+.ff-seek-played { background: var(--bulma-primary); }
+.ff-seek-handle {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: #fff;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+.ff-seek:hover .ff-seek-handle, .ff-seek-active .ff-seek-handle { opacity: 1; }
+.ff-seek-tip {
+  position: absolute;
+  bottom: 1.2rem;
+  transform: translateX(-50%);
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.85);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ff-controls-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.2rem; }
+.ff-controls-group { display: flex; align-items: center; gap: 0.15rem; min-width: 0; }
+.ff-ctl-btn {
+  background: transparent;
+  color: #fff;
+  border: 0;
   border-radius: 6px;
-  padding: 0.25rem 0.55rem;
+  padding: 0.3rem 0.5rem;
   cursor: pointer;
   font-size: 0.95rem;
   line-height: 1.2;
+  white-space: nowrap;
 }
-.ff-player-btn:hover:not(:disabled) { background: rgba(0, 0, 0, 0.8); border-color: #fff; }
-.ff-player-btn:disabled { opacity: 0.4; cursor: default; }
+.ff-ctl-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.15); }
+.ff-ctl-btn:disabled { opacity: 0.4; cursor: default; }
+.ff-ctl-play { min-width: 2.4rem; }
+.ff-ctl-on { color: var(--bulma-primary); }
+.ff-ctl-time { margin: 0 0.5rem; font-size: 0.9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ff-ctl-volume { display: flex; align-items: center; }
+.ff-ctl-range { width: 5rem; accent-color: var(--bulma-primary); cursor: pointer; }
+.ff-sub { position: relative; }
+.ff-sub-menu {
+  position: absolute;
+  right: 0;
+  bottom: 2.4rem;
+  min-width: 9rem;
+  max-height: 50vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0.3rem;
+  border-radius: 6px;
+  background: rgba(20, 20, 20, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+.ff-sub-item { background: transparent; color: #fff; border: 0; border-radius: 4px; padding: 0.3rem 0.6rem; text-align: left; cursor: pointer; white-space: nowrap; }
+.ff-sub-item:hover { background: rgba(255, 255, 255, 0.15); }
+.ff-sub-current { color: var(--bulma-primary); font-weight: 600; }
+.ff-player-spinner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  width: 3rem;
+  height: 3rem;
+  margin: -1.5rem 0 0 -1.5rem;
+  border: 4px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: ff-spin 0.9s linear infinite;
+}
+@keyframes ff-spin { to { transform: rotate(360deg); } }
+@media (max-width: 600px) {
+  .ff-ctl-range { display: none; }
+  .ff-ctl-time { margin: 0 0.25rem; font-size: 0.8rem; }
+}
 .ff-titlebar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .ff-title-actions { display: flex; align-items: center; gap: 0.6rem; flex-shrink: 0; }
 /* keep the rating select and every action button the same height and radius */
@@ -650,7 +729,6 @@ body { min-height: 100vh; }
   background: linear-gradient(rgba(0, 0, 0, 0.6), transparent);
 }
 .tok-title { color: #fff; font-weight: 600; }
-.tok-actions { display: flex; gap: 0.5rem; }
 .tok-btn {
   background: rgba(0, 0, 0, 0.5);
   color: #fff;

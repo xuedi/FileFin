@@ -1408,8 +1408,7 @@ export class AppState {
   // toggles fullscreen, up/down step the volume by 10% and, on the detail player, left/right
   // jump 10 seconds (TokTok keeps them for the previous/next video). It works anywhere on the
   // page except while typing into a field. It runs in the capture phase and stops the event,
-  // so a focused <video> (whose native controls also bind these keys) or a focused button
-  // doesn't act on the same press a second time.
+  // so a focused button doesn't act on the same press a second time.
   playerKeydown(e) {
     const el = this.tokOn ? this.tokVideoEl : this.playing ? this.videoEl : null
     if (!el || e.ctrlKey || e.metaKey || e.altKey) return

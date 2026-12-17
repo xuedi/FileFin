@@ -33,15 +33,33 @@ cleanup), which must run inside the component that owns the element, so it lives
 and `TokPlayer.svelte`. `pendingSeek` and `tokHls` stay on `AppState` because they are shared
 across the effect and other methods; the detail player's `hls` is private to `Player.svelte`.
 
-Both players sit in a frame that carries their overlay buttons (10-second jumps, fullscreen, and
-previous/next episode on a multi-file item or previous/next video in TokTok). Fullscreen always
-takes the frame, never the bare video, so the overlay comes along; the browser's own fullscreen
-button is hidden for that reason. In fullscreen the native control bar and the overlay start
-hidden, appear on a mouse move or click, and hide again once the mouse rests; the native bar is
-switched off outright rather than left to the browser's fade, which can stay stuck on screen.
-One window-level key handler drives whichever player is up: space pauses and resumes, `f`
-toggles fullscreen, up/down step the volume, and left/right jump 10 seconds on the detail player
-while TokTok keeps them for the previous/next video.
+Neither player uses the browser's own control bar. Browsers can only show or hide that bar as a
+whole (Firefox ignores the attribute that hides single buttons), and its fullscreen button takes
+the bare video, leaving everything drawn around it behind. Instead both share one control bar,
+`PlayerControls`, along the bottom of the video: a seek bar (played and buffered, a time tooltip,
+seeking on release so a transcoded stream is not asked for a segment at every pointer move) above
+play/pause, 10-second jumps, the player's own jumps (previous/next episode on a multi-file item,
+previous/next video in TokTok), the time, volume, a subtitle menu and fullscreen. A buffering
+spinner stands in for the one the native bar showed. TokTok keeps a slim top bar for the title
+and Close.
+
+Fullscreen always takes the player's frame, never the bare video, so the bar comes along, and
+the bar's button is the only way in. The bar decides when the player's chrome shows:
+
+```mermaid
+flowchart TD
+  E[pointer moves over the frame, a tap,<br/>keyboard focus, a seek or volume change] --> W[chrome shown]
+  W -->|mouse rests 2.5 s| H[chrome and cursor hidden]
+  W -->|pointer leaves the frame<br/>outside fullscreen| H
+  P[paused, subtitle menu open,<br/>seek bar being dragged] -->|always| W
+```
+
+A click on the video pauses or resumes and a double-click toggles fullscreen; on touch, a tap on
+hidden chrome only reveals it. Subtitles render at the bottom of the video, so while the bar shows
+the showing track's cues are lifted above it and drop back when it hides. One window-level key
+handler drives whichever player is up: space pauses and resumes, `f` toggles fullscreen, up/down
+step the volume, and left/right jump 10 seconds on the detail player while TokTok keeps them for
+the previous/next video.
 
 ```mermaid
 flowchart TD
@@ -176,6 +194,9 @@ viewer's controls.
   a dimmed backdrop, closable by the header `x`, Cancel, backdrop click, or Escape. The caller
   supplies the listing and the navigate/select/close callbacks, so the same widget drives
   directory-only and file-picking flows.
+- `components/PlayerControls.svelte` - the control bar both video players share, and the logic
+  that shows and hides the player's chrome; props `video`, `seekKeys`, and an `extra` snippet for
+  the player's own buttons.
 - `components/ProgressBar.svelte` - a Bulma progress bar with an inline percent label.
 - `components/Toast.svelte` - the global success/error notice stack (bottom-right), rendered once
   at the app root and fed from `AppState.toasts` (each setting save, scan, and rebuild pushes one);

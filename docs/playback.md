@@ -127,7 +127,8 @@ flowchart TD
   the cues it does have.
 
 The player turns on the user's remembered subtitle language for the item when it loads each
-file, and saves a new choice whenever the user switches subtitles (see `playback-state.md`).
+file, and saves a new choice whenever the user switches subtitles in the player's subtitle menu
+(see `playback-state.md`, and `frontend.md` for the control bar).
 The browser runs its own automatic track selection whenever tracks are added or a source
 (re)loads, so until the media has loaded every track change is treated as the browser's and
 overridden; only a change after that counts as the user's pick. hls.js runs without its own
