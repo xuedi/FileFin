@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/xuedi/FileFin/actions/workflows/ci.yml"><img src="https://github.com/xuedi/FileFin/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/xuedi/FileFin/releases"><img src="https://img.shields.io/badge/Version-0.32.1-31c754.svg" alt="Version"></a>
+  <a href="https://github.com/xuedi/FileFin/releases"><img src="https://img.shields.io/badge/Version-0.32.2-31c754.svg" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-EUPL_v1.2-31c754.svg" alt="License"></a>
   <a href="https://go.dev"><img src="https://img.shields.io/badge/Go-1.26+-31c754.svg" alt="Go"></a>
 </p>

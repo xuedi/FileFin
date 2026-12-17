@@ -125,9 +125,10 @@
       revealOnly = e.pointerType === 'touch' && !shown
       wake()
     }
+    // A fullscreen player can be left too, for another monitor.
     const onLeave = () => {
       clearTimeout(timer)
-      if (!document.fullscreenElement) idle = true
+      idle = true
     }
     const onVideoClick = () => {
       if (revealOnly) return

@@ -50,7 +50,7 @@ the bar's button is the only way in. The bar decides when the player's chrome sh
 flowchart TD
   E[pointer moves over the frame, a tap,<br/>keyboard focus, a seek or volume change] --> W[chrome shown]
   W -->|mouse rests 3 s| H[chrome and cursor hidden]
-  W -->|pointer leaves the frame<br/>outside fullscreen| H
+  W -->|pointer leaves the frame,<br/>also for another monitor| H
   P[paused, subtitle menu open,<br/>seek bar being dragged] -->|always| W
 ```
 
